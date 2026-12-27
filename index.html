@@ -2,6 +2,9 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self' https://cyberjapandata.gsi.go.jp https://assets.cms.plateau.reearth.io; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>白地図さんぽ</title>
 <meta name="claude:search" content="白紙から、歩いた道だけで地図を作る散歩の記録。歩くと黒い線が伸び、よく歩く道ほど太くなり、初めての道は開拓距離になる。旗の方角と距離、答え合わせの地図、さんぽのカード、地図が育つ再生、暗い紙などの色。白地に黒い線の静かなスマホ画面。">
@@ -11,11 +14,15 @@
 <body>
 <div id="app">
   <section id="v-map" class="view"><canvas id="cv" tabindex="0" role="img" aria-label="歩いた道だけの地図。ドラッグで移動、長押しで旗を立てる"></canvas>
+    <div id="city" hidden><canvas id="c-gl" tabindex="0" role="img" aria-label="立体の地図。1本指で回す、2本指で動かす、建物を押すと詳細"></canvas><canvas id="c-ov"></canvas><div id="c-key"></div><p id="c-st" role="status" hidden></p></div>
     <div id="top"><button class="rb" id="b-menu" aria-label="メニュー"></button><p id="tag"></p><button class="rb" id="b-ans" aria-label="答え合わせ" aria-pressed="false"></button></div>
+    <div id="view" class="seg"><button data-v="line" aria-pressed="true">線</button><button data-v="city" aria-pressed="false">立体</button></div>
     <div id="stats"></div>
     <div id="rec"><span id="pill" hidden><i></i><span></span></span><button id="go"></button><small id="gol"></small></div>
-    <button id="end" hidden>さんぽを終える</button>
-    <div id="side"><button id="b-spot"><i></i>ここいい！</button><button id="b-here"><i></i>現在地</button><button id="b-lay"><i></i>地図レイヤー</button></div>
+    <button id="end" hidden>さんぽを終える</button><button id="b-pocket" hidden>ポケットに入れる</button>
+    <div id="side"><button id="b-spot"><i></i>ここいい！</button><button id="b-here"><i></i>現在地</button><button id="b-lay"><i></i>地図レイヤー</button><button id="c-turn"><i></i>まわす</button><button id="c-fit"><i></i>全体</button></div>
+    <div id="c-foot" hidden><div class="seg" id="c-seg"></div><canvas id="c-sec" role="slider" tabindex="0" aria-label="今回のさんぽの沿道の断面。左右に動かすと歩いた所まで戻れる" aria-valuemin="0"></canvas></div>
+    <div id="c-card" hidden></div>
     <small id="att" hidden>道路: 国土地理院</small>
   </section>
   <section id="v-log" class="view page" hidden></section>
@@ -23,8 +30,9 @@
   <nav id="tabs"><button data-tab="map" aria-current="page"><i></i>マイマップ</button><button data-tab="log"><i></i>記録</button><button data-tab="me"><i></i>プロフィール</button></nav>
   <div id="over" hidden></div>
   <div id="toast" role="status" hidden></div>
+  <div id="pocket" hidden role="button" tabindex="0" aria-label="ポケット表示。長押しで戻る"><b></b><span></span><small>そのままポケットへ。<br>1秒長押しで戻ります</small></div>
   <input type="file" id="f-photo" accept="image/*" capture="environment" hidden><input type="file" id="f-in" accept=".gpx,.json,application/gpx+xml,application/json" multiple hidden>
 </div>
-<script src="core.js"></script><script src="mvt.js"></script><script src="demo.js"></script><script src="app.js"></script>
+<script src="core.js"></script><script src="mvt.js"></script><script src="demo.js"></script><script src="vendor/earcut.min.js"></script><script src="place.js"></script><script src="city.data.js"></script><script src="city.js"></script><script src="app.js"></script>
 </body>
 </html>

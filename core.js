@@ -22,16 +22,18 @@ const Core = (() => {
         if (!e) { edges.set(k, e = {n: 0, w: -1, by: cur.i}); const d = dist(nodes[n], nodes[cur.last]); cur.fresh += d; total += d; }
         if (e.w !== cur.i) { e.w = cur.i; e.n++; }
         const t = tier(e.n), f = e.by === cur.i, r = cur.runs[cur.runs.length - 1];
-        if (!r || r.t !== t || r.f !== f) cur.runs.push({t, f, pts: cur.wait}); else r.pts.push(...cur.wait.slice(1));
-        cur.wait = [p];
+        if (!r || cur.brk || r.t !== t || r.f !== f) cur.runs.push({t, f, pts: cur.wait}); else r.pts.push(...cur.wait.slice(1));
+        cur.wait = [p]; cur.brk = false;
         const q = cur.runs[cur.runs.length - 1].pts; if (q[q.length - 1] !== p) q.push(p);
       } else cur.wait.push(p);
       cur.last = n;
     }
     return {
       org, P, U, walks, get total() { return total; }, get cur() { return cur; },
-      begin(w) { cur = {i: walks.length, w, xy: [], runs: [], wait: [], last: -1, len: 0, fresh: 0}; walks.push(cur); return cur; },
-      push(ll) { const b = P(ll), a = cur.xy[cur.xy.length - 1]; cur.xy.push(b); if (!a) return step(b); const d = dist(a, b), n = Math.max(1, Math.ceil(d / STEP)); cur.len += d; for (let k = 1; k <= n; k++) step([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); },
+      begin(w) { cur = {i: walks.length, w, xy: [], runs: [], wait: [], last: -1, len: 0, fresh: 0, sec: [], cut: new Set(), brk: false}; walks.push(cur); return cur; },
+      /* ll = [緯度, 経度, そこに居た秒, 1 なら直前から線をつながない] */
+      push(ll) { const b = P(ll), a = cur.xy[cur.xy.length - 1]; cur.xy.push(b); cur.sec.push(ll[2] ?? null); if (ll[3]) { cur.cut.add(cur.xy.length - 1); cur.last = -1; cur.wait = []; cur.brk = true; } if (!a || ll[3]) return step(b); const d = dist(a, b), n = Math.max(1, Math.ceil(d / STEP)); cur.len += d; for (let k = 1; k <= n; k++) step([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); },
+      stay(s) { const i = cur.sec.length - 1, q = cur.w.pts[cur.w.pts.length - 1]; if (i < 0) return; cur.sec[i] = (cur.sec[i] || 0) + s; if (q) q[2] = Math.round(((q[2] || 0) + s) * 10) / 10; },
       add(w) { this.begin(w); for (const p of w.pts) this.push(p); return cur; },
     };
   }
