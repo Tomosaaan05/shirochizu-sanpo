@@ -105,7 +105,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     </div>
   </section>
   <section id="live"><canvas id="mini" role="img" aria-label="いまの条件の断面"></canvas></section>
-  <section><h2>規定</h2><div class="f">
+  <section><h2>規定</h2><p class="note" id="zfound" role="status"></p><button id="useZone" hidden>この用途地域と容積率を入れる</button><div class="f">
     <label class="wide">用途地域<select id="zone"></select></label>
     <label>指定容積率 %<input type="number" id="far" min="50" max="1300" step="10"></label>
     <label>建蔽率 %（緩和後）<input type="number" id="bcr" min="30" max="100" step="5"></label>
@@ -139,6 +139,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     <li>道路斜線は適用距離、後退緩和、2以上の道路の緩和、12m以上の道路の1.5勾配を含みます。2以上の道路は最大幅員だけで扱う略算です。</li>
     <li>天空率は道路斜線と隣地斜線を置き換えます。道路の反対側（幅員の半分以内の間隔）と、隣地の外16m・12.4mで、適合建築物より0.04%以上大きいことを確かめます。角地では、狭い道路を実際の幅員のまま比べるため厳しめに出ます。北側斜線の天空率は使いません。</li>
     <li>天空率は道路側と隣地側で別々に使えるので、片方だけ斜線制限のまま残す案も比べます。へこみのある敷地では、自分の敷地に入ってしまう測定点は除き、測れる点がなくなった辺は斜線制限のまま守ります。入隅の測り方は特定行政庁で取扱いが分かれるため、確認が必要です。</li>
+    <li>用途地域・指定容積率・建蔽率は、国土交通省の3D都市モデル Project PLATEAU（全国272都市）から読みます。敷地の場所はその配信元に地図タイルの番号としてだけ伝わります。整備後の都市計画変更は反映されていません。</li>
     <li>標高は国土地理院の標高タイル（T.P.）から読んだ目安です。道路と敷地の高低差による緩和や不利は計算に入れていません。</li>
     <li>日影は冬至の8時から16時（真太陽時）を10分刻みで、5mと10mのラインで確かめます。道路の緩和は含み、北海道の時間帯と、隣の区域へ落ちる影の規制は含みません。</li>
     <li>敷地境界は地図から読んだ目安です。地理院地図の建物や道路縁には誤差があり、筆界は載っていません。確定測量図などの寸法で直してください。</li>

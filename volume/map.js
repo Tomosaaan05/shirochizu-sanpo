@@ -130,6 +130,29 @@ function createMap(onLoad) {
     const out = pts.map((p, i) => { const h = (i + n - 1) % n; if (!on.has(i) && !on.has(h)) return p; const a = L[h], b = L[i], det = a.u[0] * b.u[1] - a.u[1] * b.u[0]; let q; if (Math.abs(det) < .2) { const e = on.has(i) ? b : a, t = (p[0] - e.p[0]) * e.u[0] + (p[1] - e.p[1]) * e.u[1]; q = [e.p[0] + e.u[0] * t, e.p[1] + e.u[1] * t]; } else { const t = ((b.p[0] - a.p[0]) * b.u[1] - (b.p[1] - a.p[1]) * b.u[0]) / det; q = [a.p[0] + a.u[0] * t, a.p[1] + a.u[1] * t]; } return Math.hypot(q[0] - p[0], q[1] - p[1]) > tol * 2.5 ? null : [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]; });
     return out.some(q => !q) ? null : {pts: out, on: [...on], by: Math.max(...hit.map(q => q.by))};
   };
+  // 用途地域・指定容積率・建蔽率：国土交通省 PLATEAU の都市計画決定情報（MVT）。sites は敷地の中の点。面積の割合つきで返す
+  let zones = null; const ztile = new Map();
+  const ZNAME = [[/低層住居|田園住居/, 'teiso', 50], [/中高層住居/, 'chuko', 100], [/住居/, 'jukyo', 100], [/近隣商業/, 'kinsho', 100], [/商業/, 'shogyo', 200], [/工業/, 'junko', 100]];
+  // 容積率を 1/10 で納めている都市（大阪市など）があるので、法定の下限を下回る値は10倍して読む
+  M.zoneOf = (name, far, bcr) => { const z = ZNAME.find(q => q[0].test(name || '')); if (!z) return null; let f = +far || 0, b = +bcr || 0; const x10 = f > 0 && f < z[2]; if (x10) f *= 10; if (b > 0 && b < 10) b *= 10; if (f < 50 || f > 1300) f = 0; if (b < 30 || b > 80) b = 0; return {zone: z[1], name, far: f, bcr: b, x10}; };
+  M.zoneTile = function (buf) {
+    const out = []; for (const [f, l] of fields(buf)) { if (f !== 3) continue; const L = fields(l), keys = L.filter(q => q[0] === 3).map(q => td.decode(q[1])), ext = (L.find(q => q[0] === 5) || [0, 4096])[1];
+      const vals = L.filter(q => q[0] === 4).map(q => { const u = q[1], t = u[0] >> 3; if (t === 1) return td.decode(fields(u)[0][1]); const d = new DataView(u.buffer, u.byteOffset); if (t === 2) return d.getFloat32(1, true); if (t === 3) return d.getFloat64(1, true); const v = fields(u)[0][1]; return t === 6 ? v % 2 ? -(v + 1) / 2 : v / 2 : v; });
+      for (const [g, x] of L) { if (g !== 2) continue; const F = fields(x), ge = F.find(q => q[0] === 4), tg = F.find(q => q[0] === 2); if (!ge || !tg) continue; const a = ints(tg[1]), o = {}; for (let i = 0; i < a.length; i += 2) o[keys[a[i]]] = vals[a[i + 1]];
+        let far = o.urf_floorAreaRate, bcr = o.urf_buildingCoverageRate; if (far === undefined || bcr === undefined) try { const q = JSON.parse(o.attributes); far = far === undefined ? q['urf:floorAreaRate'] : far; bcr = bcr === undefined ? q['urf:buildingCoverageRate'] : bcr; } catch (e) {}
+        out.push({name: o.urf_function, far, bcr, ext, rings: geom(ge[1])}); } }
+    return out;
+  };
+  const inRings = (rs, x, y) => { let c = false; for (const p of rs) for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > y !== p[j][1] > y && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; };
+  M.zoning = async function (g, ps) {
+    if (!g || !M.online) return null; if (!zones) zones = await (await fetch('zoning.json')).json();
+    const at = ps.map(p => M.toGeo(g, p)), c = at[0], S = W / 65536, cand = zones.cities.filter(q => c.lon >= q[1] && c.lat >= q[2] && c.lon <= q[3] && c.lat <= q[4]); if (!cand.length) return {none: true};
+    const tile = async (q, x, y) => { const k = `${q[5]}/16/${x}/${y}`; if (!ztile.has(k)) ztile.set(k, fetch(zones.base + k + '.mvt').then(r => r.ok ? r.arrayBuffer().then(zcat).then(M.zoneTile) : r.status === 404 || r.status === 403 ? [] : Promise.reject(r.status))); try { return await ztile.get(k); } catch (e) { ztile.delete(k); throw e; } };
+    let best = null; await Promise.all(cand.map(async q => { const n = new Map(); let hit = 0;
+      for (const h of at) { const X0 = (X(h.lon) + W / 2) / S, Y0 = (W / 2 - Y(h.lat)) / S, T = await tile(q, Math.floor(X0), Math.floor(Y0)), f = T.find(z => inRings(z.rings, X0 % 1 * z.ext, Y0 % 1 * z.ext)), z = f && M.zoneOf(f.name, f.far, f.bcr); if (!z) continue; hit++; const k = z.name + z.far + '/' + z.bcr; if (!n.has(k)) n.set(k, {...z, n: 0}); n.get(k).n++; }
+      if (hit && (!best || hit > best.hit)) best = {hit, city: q[0], year: q[6], list: [...n.values()].sort((a, b) => b.n - a.n).map(z => ({...z, part: z.n / hit}))}; }));
+    return best || {none: true};
+  };
   // 標高 T.P. [m]。細かい測量から順に探す：1m・5m・10m の標高タイル
   const dem = new Map(), DEM = [['dem1a_png', 17, '1m'], ['dem5a_png', 15, '5m'], ['dem5b_png', 15, '5m'], ['dem_png', 14, '10m']];
   function demTile(kind, z, x, y) { const k = `${kind}/${z}/${x}/${y}`; if (!dem.has(k)) dem.set(k, new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 256; const q = c.getContext('2d', {willReadFrequently: true}); q.drawImage(i, 0, 0); try { ok(q.getImageData(0, 0, 256, 256).data); } catch (e) { ok(null); } }; i.onerror = () => ok(null); i.src = BASE + k + '.png'; })); return dem.get(k); }

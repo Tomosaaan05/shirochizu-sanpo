@@ -95,7 +95,7 @@ function findRoads(near) {
 function newSite(p) {
   if (!p || V.selfCross(p) || Math.abs(V.area(p)) < 10) { $('err').textContent = '形を読み取れませんでした。線が交差しないように囲んでください'; draft = null; return drawPlan(); }
   if (V.area(p) < 0) p.reverse();
-  push(); st.pts = p; st.edges = p.map(() => R()); sel = 0; selV = -1; draft = null;
+  push(); st.zoneAuto = 1; st.pts = p; st.edges = p.map(() => R()); sel = 0; selV = -1; draft = null;
   if (st.geo) { const near = fitRoads(); findRoads(near); }
   setTool('edit'); change();
 }
@@ -158,7 +158,7 @@ function moveTo(g) { const c = SH.centre(st.pts); st.geo = {lat: g.lat, lon: g.l
 // 原点から離れた場所に描いたら、原点を敷地へ移す
 function rebase() { if (!st.geo) return; const c = SH.centre(st.pts); if (Math.hypot(c[0], c[1]) < 40) return; const g = map.toGeo(st.geo, c); st.geo = g; st.pts = st.pts.map(p => [p[0] - c[0], p[1] - c[1]]); view.x -= c[0]; view.y -= c[1]; st.north = 0; st.lat = Math.round(g.lat * 10) / 10; }
 $('pick').onclick = $('pick2').onclick = openMap; $('done').onclick = () => setFull(false);
-$('here').onclick = () => { if (!st.geo) return; push(); const c = SH.centre(st.pts); st.pts = st.pts.map(p => [p[0] - c[0] + view.x, p[1] - c[1] + view.y]); if (view.k < 6) view.k = 10; change(); };
+$('here').onclick = () => { if (!st.geo) return; push(); st.zoneAuto = 1; const c = SH.centre(st.pts); st.pts = st.pts.map(p => [p[0] - c[0] + view.x, p[1] - c[1] + view.y]); if (view.k < 6) view.k = 10; change(); };
 $('off').onclick = () => { push(); st.geo = null; fit(); change(); };
 $('find').onsubmit = async ev => { ev.preventDefault(); const q = $('q').value.trim(); if (!q) return; $('mapMsg').textContent = '探しています'; $('hits').textContent = '';
   try { const r = await map.search(q); $('mapMsg').textContent = r.length ? '' : '見つかりませんでした。町名までで試してください。'; r.forEach(h => { const b = document.createElement('button'); b.type = 'button'; b.textContent = h.name; b.onclick = () => { $('hits').textContent = ''; const c = map.toLocal(st.geo, h); view.x = c[0]; view.y = c[1]; view.k = 3; drawPlan(); }; $('hits').append(b); }); if (r.length === 1) $('hits').firstChild.click(); }
@@ -171,8 +171,9 @@ $('preset').onchange = ev => { if (!ev.target.value) return; push(); const s = c
 
 // ---------- 入力 ----------
 $('zone').innerHTML = Object.entries(V.ZONES).map(([k, z]) => `<option value="${k}">${z.name}</option>`).join('');
-$('zone').onchange = ev => { push(); const z = V.ZONES[ev.target.value]; Object.assign(st, {zone: ev.target.value, far: z.far, bcr: z.bcr, abs: z.abs, shade: z.shade, plane: z.plane, kodo: ''}); change(); };
-for (const [k, [a, b]] of Object.entries(NUM)) $(k).onchange = ev => { push(); const v = parseFloat(ev.target.value); st[k] = isFinite(v) ? Math.min(b, Math.max(a, v)) : st[k]; change(); };
+$('zone').onchange = ev => { push(); const z = V.ZONES[ev.target.value]; Object.assign(st, {zoneAuto: 0, zone: ev.target.value, far: z.far, bcr: z.bcr, abs: z.abs, shade: z.shade, plane: z.plane, kodo: ''}); change(); };
+$('useZone').onclick = () => { push(); useZone(); };
+for (const [k, [a, b]] of Object.entries(NUM)) $(k).onchange = ev => { push(); if (k === 'far' || k === 'bcr') st.zoneAuto = 0; const v = parseFloat(ev.target.value); st[k] = isFinite(v) ? Math.min(b, Math.max(a, v)) : st[k]; change(); };
 for (const k of ['kodo', 'shade']) $(k).onchange = ev => { push(); st[k] = ev.target.value; change(); };
 for (const k of ['plane']) $(k).onchange = ev => { push(); st[k] = +ev.target.value; change(); };
 $('px').onchange = ev => { st.px = ev.target.value; save(); show(); };
@@ -197,16 +198,30 @@ const save = () => { try { localStorage.setItem('volume1', JSON.stringify(st)); 
 // 計算は別スレッドで。新しい入力が来たら古い計算は捨てる
 let timer = 0, job = null, turn = 0;
 let busy = true;
+// 用途地域と容積率：敷地の中の点で引き、またがるときは面積の割合で按分する（法52条7項・53条2項）
+let zTurn = 0, found = null;
+async function zoning() {
+  const id = ++zTurn, el = $('zfound'); found = null; $('useZone').hidden = true; if (!st.geo || !map.online || st.quest) { el.textContent = ''; return; }
+  el.textContent = '用途地域を調べています'; let r; try { r = await map.zoning(st.geo, inner(9)); } catch (e) { if (id === zTurn) el.textContent = '用途地域のデータにつながりませんでした。手で入れてください。'; return; } if (id !== zTurn) return;
+  if (!r || r.none) { el.textContent = 'この場所の用途地域は、データの対象外か指定がありません。自治体の都市計画図を見て、手で入れてください。'; return; }
+  const l = r.list, m = l[0], z = V.ZONES[m.zone], avg = (k, d) => Math.round(l.reduce((s, q) => s + (q[k] || d(q)) * q.part, 0)), noFar = l.some(q => !q.far);
+  found = {zone: m.zone, far: avg('far', q => V.ZONES[q.zone].far), bcr: avg('bcr', q => V.ZONES[q.zone].bcr)}; const same = found.zone === st.zone && found.far === st.far && found.bcr === st.bcr;
+  const note = [l.length > 1 && '敷地が2つ以上の地域にまたがるので、用途は広い方、容積率と建蔽率は面積の割合で按分した目安です。', noFar && '容積率はデータになく、一般的な値です。', l.some(q => !q.bcr) && '建蔽率はデータになく、一般的な値です。', l.some(q => q.x10) && '容積率の桁が違っていたので、10倍して読みました。'].filter(Boolean).join('');
+  el.textContent = `この場所は ${l.map(q => `${q.name} ${q.far || '–'}%${q.bcr ? `／${q.bcr}%` : ''}${l.length > 1 ? `（${fmt(q.part * 100)}%）` : ''}`).join('、')}。${note}出典は国土交通省 PLATEAU（${r.year}年度）。高度地区・日影規制・地区計画、角地や防火の緩和は入りません。最新の都市計画図で確かめてください。`;
+  if (same) return; if (st.zoneAuto) useZone(); else $('useZone').hidden = false;
+}
+function useZone() { if (!found) return; const q = found, z = V.ZONES[q.zone]; if (q.zone !== st.zone) Object.assign(st, {abs: z.abs, shade: z.shade, plane: z.plane, kodo: ''}); Object.assign(st, q, {zoneAuto: 1}); $('useZone').hidden = true; change(); }
+// 敷地の中の点（n×n の升目のうち内側）
+function inner(k) { const xs = st.pts.map(p => p[0]), ys = st.pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), g = []; for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const x = x0 + (a + .5) / k * (Math.max(...xs) - x0), y = y0 + (b + .5) / k * (Math.max(...ys) - y0); if (V.inside(st.pts, x, y)) g.push([x, y]); } return g.length ? g : [SH.centre(st.pts)]; }
 // 標高：道路の中心と敷地の平均。地図につながるときだけ
 let hTurn = 0, hTimer = 0;
 async function heights() {
-  const id = ++hTurn, el = $('tp'); el.textContent = ''; if (!st.geo || !map.online) return; const roads = st.edges.map((e, i) => i).filter(i => st.edges[i].road), n = st.pts.length, xs = st.pts.map(p => p[0]), ys = st.pts.map(p => p[1]), g = [];
-  for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) { const x = Math.min(...xs) + (a + .5) / 7 * (Math.max(...xs) - Math.min(...xs)), y = Math.min(...ys) + (b + .5) / 7 * (Math.max(...ys) - Math.min(...ys)); if (V.inside(st.pts, x, y)) g.push([x, y]); } if (!g.length) g.push(SH.centre(st.pts));
+  const id = ++hTurn, el = $('tp'); el.textContent = ''; if (!st.geo || !map.online) return; const roads = st.edges.map((e, i) => i).filter(i => st.edges[i].road), n = st.pts.length, g = inner(7);
   const mid = roads.map(i => { const a = st.pts[i], b = st.pts[(i + 1) % n], o = outward(i), w = st.edges[i].w / 2; return [(a[0] + b[0]) / 2 + o[0] * w, (a[1] + b[1]) / 2 + o[1] * w]; }), r = await map.height(st.geo, [...mid, ...g]); if (id !== hTurn) return;
   if (!r) { el.textContent = '標高は読み取れませんでした。'; return; } const s = r.h.slice(mid.length), av = s.reduce((p, q) => p + q, 0) / s.length, tp = v => `T.P. ${v < 0 ? '−' : '+'}${fmt(Math.abs(v), 1)}m`, gap = roads.map((i, k) => av - r.h[k]), big = gap.some(v => Math.abs(v) >= 1);
   el.innerHTML = `<b>標高</b> ${roads.map((i, k) => `道路${String.fromCharCode(65 + i)} ${tp(r.h[k])}`).join('　')}　敷地の平均 ${tp(av)}<br>${roads.map((i, k) => `敷地は道路${String.fromCharCode(65 + i)}より ${fmt(Math.abs(gap[k]), 1)}m ${gap[k] < 0 ? '低い' : '高い'}`).join('、')}。国土地理院の${r.mesh}メッシュ標高から読んだ目安です。${big ? '<b>1m以上の高低差があります。</b>' : ''}高低差は斜線・天空率の計算にはまだ入れていません。`;
 }
-function change() { busy = true; clearTimeout(hTimer); hTimer = setTimeout(heights, 500); document.body.dataset.busy = 1; rebase(); quest(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
+function change() { busy = true; clearTimeout(hTimer); hTimer = setTimeout(() => { heights(); zoning(); }, 500); document.body.dataset.busy = 1; rebase(); quest(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
 const worker = () => { const u = URL.createObjectURL(new Blob([`(${VolumeEngine})(self);const checkVolume=${checkVolume};onmessage=e=>{let r;try{const i=e.data,V=self.Volume;r=V.plain(i);r.check={slant:checkVolume(V,i,r,'slant'),sky:checkVolume(V,i,r,'sky')}}catch(x){r={error:x.message}}postMessage(r)}`], {type: 'text/javascript'})), w = new Worker(u); URL.revokeObjectURL(u); return w; };
 const input = () => ({...copy(st), cell: V.autoCell(Math.abs(V.area(st.pts)))});
 function run() {
@@ -450,7 +465,7 @@ $('copy').onclick = async () => { const {geo, ...s} = st, r = out && out[st.mode
 function boot(d) {
   let s = d && d.st; if (!s) try { s = JSON.parse(localStorage.getItem('volume1')); } catch (e) {}
   if (s && Array.isArray(s.pts) && s.edges && s.pts.length === s.edges.length && V.ZONES[s.zone]) st = {...DEF, ...s};
-  if (st.geo) map.open().then(on => { if (!on && !map.sample) st.geo = null; sync(); heights(); });
+  if (st.geo) map.open().then(on => { if (!on && !map.sample) st.geo = null; sync(); heights(); zoning(); });
   if (!vw.NAMES[st.view]) st.view = 'box'; view1(st.view, true); quest(); shelf(); sync(); resize(); run(); light();
 }
 const ro = new ResizeObserver(() => { resize(); if (view) drawPlan(); if (vw) { vw.fit(); vw.drawMini(); if (out && out[st.mode] && st.view !== 'box' && st.view !== 'cards') { vw.VIEW[st.view].prep(); vw.go(); } } }); ro.observe($('stage')); ro.observe(wrap);
