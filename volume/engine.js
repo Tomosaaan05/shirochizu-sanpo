@@ -108,12 +108,13 @@ function setup(inp) {
   const northRise = z.north && !(inp.zone === 'chuko' && shade) ? z.north : 0; // 中高層は日影規制があれば北側斜線なし
   const hAbs = inp.abs > 0 ? inp.abs : INF;
 
+  // 地図や測量の丸めで数mm足りないだけの列を捨てないよう、6mmまでの差は許す
   const cells = [], idx = new Int32Array(nx * ny).fill(-1);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const x = ox + i * u, y = oy + j * u;
     let ok = true;
     for (let a = 0; a <= 2 && ok; a++) for (let b = 0; b <= 2 && ok; b++) {
-      const px = x + Math.min(Math.max(a * u / 2, 1e-4), u - 1e-4), py = y + Math.min(Math.max(b * u / 2, 1e-4), u - 1e-4);
+      const px = x + Math.min(Math.max(a * u / 2, .006), u - .006), py = y + Math.min(Math.max(b * u / 2, .006), u - .006);
       if (!inside(P, px, py)) ok = false;
     }
     if (!ok) continue;
@@ -123,7 +124,7 @@ function setup(inp) {
     const rd = Math.min(...E.filter(e => e.road).map(near)), sd = Math.min(INF, ...E.filter(e => !e.road).map(near));
     const nd = northRise || inp.kodo ? min(p => northD(p[0], p[1])) : 0;
     idx[j * nx + i] = cells.length;
-    cells.push({i, j, x: x + u / 2, y: y + u / 2, rd, sd, free: E.every(e => near(e) >= e.sb - 1e-3),
+    cells.push({i, j, x: x + u / 2, y: y + u / 2, rd, sd, free: E.every(e => near(e) >= e.sb - .006),
       hRoad: min(p => Math.min(...E.filter(e => e.road).map(e => roadH(e, p[0], p[1])))),
       hSide: min(p => Math.min(INF, ...E.filter(e => !e.road).map(e => sideH(e, p[0], p[1])))),
       hNorth: northRise ? northRise + 1.25 * nd : INF,
@@ -151,42 +152,64 @@ function ray(S, x, y, d, cb) {
   }
 }
 
+// 測る辺ごとの、測定点の離れ・間隔と、適合建築物の高さ
+const skyGroups = S => S.E.filter(e => e.road || S.z.n).map(e => e.road
+  ? {e, off: e.w, step: e.w / 2, h: (x, y) => S.roadH(e, x, y, true)}
+  : {e, off: S.z.n[1] === 1.25 ? 16 : 12.4, step: S.z.n[1] === 1.25 ? 8 : 6.2, h: (x, y) => S.sideH(e, x, y)});
+// 点 (x,y) から方向 d に見た適合建築物（後退線の内側いっぱいに斜線まで建てたもの）の仰角の正接。敷地に当たらなければ -1
+function confRay(S, h, x, y, d) {
+  const ts = [];
+  for (const q of S.E) {
+    const dx = q.b[0] - q.a[0], dy = q.b[1] - q.a[1], det = d[0] * dy - d[1] * dx; if (Math.abs(det) < 1e-9) continue;
+    const ax = q.a[0] - x, ay = q.a[1] - y, t = (ax * dy - ay * dx) / det, v = (ax * d[1] - ay * d[0]) / det;
+    if (t > 0 && v >= 0 && v <= 1) ts.push(t);
+  }
+  if (!ts.length) return -1;
+  const lo = Math.min(...ts), hi = Math.max(...ts); let m = 0;
+  for (let t = lo + 1e-3; t < hi; t += .25) {
+    const px = x + d[0] * t, py = y + d[1] * t;
+    if (!inside(S.P, px, py) || S.E.some(q => q.sb > 0 && segDist(q.a, q.b, px, py) < q.sb - 1e-3)) continue;
+    const v = h(px, py); if (v < INF) m = Math.max(m, v / t);
+  }
+  return m;
+}
 // 天空率の測定点と、適合建築物の天空率。天空率 = 1 − 平均(sin²仰角)（正射影）
-const RAYS = 360;
+// 点から見て敷地が収まる方位の範囲 [始まり, 幅]。光線をここに集める
+function span(S, x, y, out) {
+  const m = Math.atan2(-out[1], -out[0]); let lo = 9, hi = -9;
+  for (const p of S.P) { let a = Math.atan2(p[1] - y, p[0] - x) - m; a = Math.atan2(Math.sin(a), Math.cos(a)); lo = Math.min(lo, a); hi = Math.max(hi, a); }
+  lo = Math.max(lo, -Math.PI / 2); hi = Math.min(hi, Math.PI / 2); return [m + lo, hi - lo];
+}
+// 一点から見た適合建築物と計画の空。光線 n 本。conf・plan は遮られる割合、back は計画が返した空、take は新しく隠した空
+function skyAt(S, g, x, y, H, fh, n) {
+  let conf = 0, plan = 0, back = 0, take = 0; const reg = S.cells.map(c => g.h(c.x, c.y) < INF), cm = new Float32Array(n), hit = Array(n);
+  const [a0, aw] = span(S, x, y, g.e.out), k = aw / 2 / Math.PI / n;
+  for (let r = 0; r < n; r++) {
+    const a = a0 + (r + .5) * aw / n, d = [Math.cos(a), Math.sin(a)], m = confRay(S, g.h, x, y, d), l = []; if (m < 0) continue; let q = 0;
+    ray(S, x, y, d, (c, t) => { if (reg[c] && H[c]) { t = Math.max(t, .01); const v = H[c] * fh / t; if (v > q) { q = v; l.push(t, v); } } });
+    const A = m * m / (1 + m * m), B = q * q / (1 + q * q); conf += A; plan += B; if (A > B) back += A - B; else take += B - A; cm[r] = m; hit[r] = l;
+  }
+  return {conf: conf * k, plan: plan * k, back: back * k, take: take * k, cm, hit, a0, aw};
+}
+const RAYS = 400; // 一点あたり。間口が狭くても誤差が0.03%に収まる細かさ
 function skySetup(S) {
   const pts = [], rays = [], by = S.cells.map(() => []);
-  const groups = S.E.filter(e => e.road || S.z.n).map(e => e.road
-    ? {e, off: e.w, step: e.w / 2, h: (x, y) => S.roadH(e, x, y, true)}
-    : {e, off: S.z.n[1] === 1.25 ? 16 : 12.4, step: S.z.n[1] === 1.25 ? 8 : 6.2, h: (x, y) => S.sideH(e, x, y)});
+  const groups = skyGroups(S);
   for (const g of groups) {
     const {e} = g, n = Math.max(1, Math.ceil(e.L / g.step - EPS));
     const inReg = S.cells.map(c => g.h(c.x, c.y) < INF);
     for (let k = 0; k <= n; k++) {
       const x = e.a[0] + (e.b[0] - e.a[0]) * k / n + e.out[0] * g.off, y = e.a[1] + (e.b[1] - e.a[1]) * k / n + e.out[1] * g.off;
-      let conf = 0; const p = pts.length;
+      const [a0, aw] = span(S, x, y, e.out), w = aw / 2 / Math.PI / RAYS; let conf = 0; const p = pts.length;
       for (let r = 0; r < RAYS; r++) {
-        const a = (r + .5) * 2 * Math.PI / RAYS, d = [Math.cos(a), Math.sin(a)];
-        if (d[0] * e.out[0] + d[1] * e.out[1] >= 0) continue;
-        // 適合建築物：後退線の内側いっぱいに斜線まで建てたもの
-        const ts = [];
-        for (const q of S.E) {
-          const dx = q.b[0] - q.a[0], dy = q.b[1] - q.a[1], det = d[0] * dy - d[1] * dx; if (Math.abs(det) < 1e-9) continue;
-          const ax = q.a[0] - x, ay = q.a[1] - y, t = (ax * dy - ay * dx) / det, v = (ax * d[1] - ay * d[0]) / det;
-          if (t > 0 && v >= 0 && v <= 1) ts.push(t);
-        }
-        if (!ts.length) continue;
-        const lo = Math.min(...ts), hi = Math.max(...ts); let m = 0;
-        for (let t = lo + 1e-3; t < hi; t += .25) {
-          const px = x + d[0] * t, py = y + d[1] * t;
-          if (!inside(S.P, px, py) || S.E.some(q => q.sb > 0 && segDist(q.a, q.b, px, py) < q.sb - 1e-3)) continue;
-          const h = g.h(px, py); if (h < INF) m = Math.max(m, h / t);
-        }
+        const a = a0 + (r + .5) * aw / RAYS, d = [Math.cos(a), Math.sin(a)];
+        const m = confRay(S, g.h, x, y, d); if (m < 0) continue;
         conf += m * m / (1 + m * m);
         const id = rays.length; let used = false;
         ray(S, x, y, d, (c, t) => { if (inReg[c]) { by[c].push(id, Math.max(t, .01)); used = true; } });
         if (used) rays.push(p);
       }
-      pts.push({x, y, edge: e.i, road: !!e.road, conf: conf / RAYS});
+      pts.push({x, y, edge: e.i, road: !!e.road, conf: conf * w, w});
     }
   }
   return {pts, rays: Int32Array.from(rays), by: by.map(b => Float64Array.from(b))};
@@ -221,7 +244,7 @@ function shadeSetup(S) {
 function measureSky(S, K, H) {
   const m = new Float64Array(K.rays.length), b = new Float64Array(K.pts.length);
   H.forEach((f, c) => { if (f) { const q = K.by[c], h = f * S.inp.fh; for (let k = 0; k < q.length; k += 2) m[q[k]] = Math.max(m[q[k]], h / q[k + 1]); } });
-  m.forEach((t, r) => { b[K.rays[r]] += t * t / (1 + t * t) / RAYS; });
+  m.forEach((t, r) => { const p = K.rays[r]; b[p] += t * t / (1 + t * t) * K.pts[p].w; });
   return K.pts.map((p, i) => ({...p, plan: 1 - b[i], conf: 1 - p.conf}));
 }
 function measureShade(S, D, H) {
@@ -232,7 +255,7 @@ function measureShade(S, D, H) {
 }
 
 // 一箱ずつ下の階から積み、どれかの規定に触れる箱は置かない
-const MARGIN = .0002; // 天空率の余裕 0.02%
+const MARGIN = .0004; // 天空率の余裕 0.04%（光線の誤差を含む）
 function grow(S, F, cap, K, D, maxGFA, ctr) {
   const n = S.cells.length, H = new Uint8Array(n), why = {}, fh = S.inp.fh, ca = S.u * S.u;
   const sm = K && new Float64Array(K.rays.length), sb = K && new Float64Array(K.pts.length), acc = K && new Float64Array(K.pts.length);
@@ -255,7 +278,7 @@ function grow(S, F, cap, K, D, maxGFA, ctr) {
         for (let k = 0; k < q.length; k += 2) {
           const r = q[k], v = h / q[k + 1]; if (v <= sm[r]) continue;
           const p = K.rays[r]; if (!acc[p]) t.push(p);
-          acc[p] += (v * v / (1 + v * v) - sm[r] * sm[r] / (1 + sm[r] * sm[r])) / RAYS;
+          acc[p] += (v * v / (1 + v * v) - sm[r] * sm[r] / (1 + sm[r] * sm[r])) * K.pts[p].w;
         }
         for (const p of t) { if (sb[p] + acc[p] > K.pts[p].conf - MARGIN) bad = 'sky'; }
         if (bad) for (const p of t) acc[p] = 0; else tk = t;
@@ -351,7 +374,7 @@ function plain(inp) {
 }
 // 升目は敷地の広さから決める
 const autoCell = A => A <= 420 ? .5 : A <= 1800 ? 1 : A <= 7000 ? 2 : A <= 28000 ? 4 : 8;
-const api = {WHY, plain, autoCell, ZONES, solve, setup, sun, area, selfCross, skySetup, shadeSetup, measureSky, measureShade, applyDist, inside, segDist};
+const api = {WHY, plain, autoCell, ZONES, solve, setup, sun, area, selfCross, skySetup, shadeSetup, measureSky, measureShade, applyDist, inside, segDist, ray, confRay, skyGroups, skyAt, INF};
 if (typeof module !== 'undefined') module.exports = api; else root.Volume = api;
 }
 VolumeEngine(typeof self !== 'undefined' ? self : globalThis);

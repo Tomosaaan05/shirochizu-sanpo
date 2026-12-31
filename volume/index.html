@@ -3,7 +3,7 @@
 <title>ぽろぽろボリューム</title>
 <meta name="claude:search" content="国土地理院の地図の上に手描きや寸法入力で敷地を決め、道路と用途地域を入れると、日本の建築基準法の集団規定（道路斜線・隣地斜線・北側斜線・天空率・日影・建蔽率・容積率）で建てられる最大ボリュームを箱で示す検討ツール。大きな箱の塊から、規定に触れる箱が色ごとにぽろぽろ落ちて建物が残る。白地に原色の網点の等角投影3Dと、敷地図の編集画面。鳥かご図、逆日影、ボリュームスタディ、voxel zoning envelope。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=DotGothic16&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#161616);--ink:light-dark(#151515,#f2f2f0);--sub:light-dark(#5c5c5c,#adadaa);--line:light-dark(#dedede,#3a3a3a);--stage:light-dark(#fff,#161616);--hit:#f00000;--onhit:#fff}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -47,17 +47,44 @@ input[type=range]{width:100%;height:44px;accent-color:var(--hit);margin:0}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
 @media(min-width:980px){main{grid-template-columns:minmax(0,1fr) 380px;grid-template-rows:auto 1fr}aside{grid-row:1/3;grid-column:2;border-left:1px solid var(--line)}.stage{height:min(78vh,820px)}.cols{grid-template-columns:1fr 1fr}.cols .span{grid-column:1/-1}.res{padding:30px 32px 60px}}
 @media(max-width:600px){.say{top:142px;right:16px;left:16px;max-width:none;text-align:left;font-size:16px}.stage{height:600px}.head{padding:16px 16px 0}aside,.res{padding:22px 16px}}
+
+.desk[data-view=sky]{--bg:#0b7fd0;--ink:#fff;--on:#0b7fd0}.desk[data-view=shade]{--bg:#fc0;--ink:#141414;--on:#fc0}.desk[data-view=cut]{--bg:#1238c8;--ink:#fff;--on:#1238c8}.desk[data-view=city]{--bg:#ff5a1f;--ink:#2a0a02;--on:#ff5a1f}.desk[data-view=cards]{--bg:#c9b6f2;--ink:#1c1038;--on:#c9b6f2}
+.desk:not([data-view=box]){--sub:var(--ink);--line:var(--ink);--stage:var(--bg);--hit:var(--ink);color:var(--ink)}.desk:not([data-view=box]) .main{color:var(--on)}.desk:not([data-view=box]) :focus-visible{outline-color:var(--ink)}
+#views{display:flex;overflow-x:auto}#views button{flex:1 0 auto;border:0;border-radius:0;min-height:52px;padding:0 18px;font-weight:700;background:var(--b,var(--bg));color:var(--f,var(--ink));white-space:nowrap}#views button[aria-pressed=true]{font-weight:900;font-size:19px;box-shadow:inset 0 -6px var(--f)}#hide{display:none}#views button:focus-visible{outline-offset:-5px;outline-color:var(--f,var(--ink))}
+.desk .stage{border:0}#flat{width:100%;height:100%}.stage #flat[hidden],[hidden]{display:none!important}.head{max-width:420px;z-index:1}.say{z-index:1}.say small{display:block;font-weight:500;font-size:14px;max-width:24em;margin-left:auto}.sw{display:inline-flex;align-items:center;gap:8px;margin-left:18px}.sw:before{content:"";width:16px;height:16px;background:var(--c);outline:1px solid currentColor}
+.bar [data-on]{display:none}[data-view=box] [data-on=box],[data-view=sky] [data-on=sky],[data-view=shade] [data-on=shade],[data-view=cut] [data-on=cut],[data-view=city] [data-on=city]{display:flex;align-items:center}.sl{gap:10px;font-weight:700;font-size:15px}.sl input{width:min(260px,30vw)}.bar{z-index:1}
+#cards{position:absolute;inset:0 0 72px;overflow-y:auto;padding:20px 20px 30px}.ctop{display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:700;flex-wrap:wrap}#cards h3{margin:18px 0 8px;font-size:18px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:4px}.grid button{border:0;border-radius:0;padding:8px 10px 14px;text-align:left;display:block;background:none;animation:drop .5s cubic-bezier(.3,1.3,.6,1)}.grid button:hover{background:#b7a0ea}.grid button[aria-pressed=true]{background:#fff;color:#1c1038}.grid canvas,.grid img{display:block!important;position:static!important;width:100%}.grid b{display:block;font-size:17px;line-height:1.3}.grid span{font-size:14px;line-height:1.45;display:block}[data-view=cards] .head,[data-view=cards] .say{display:none}[data-view=cards] .bar{background:var(--bg);padding-top:10px}@keyframes drop{from{transform:translateY(-60px);opacity:0}}
+#slip{position:absolute;inset:0;z-index:5;background:#ff4f8b;color:#1b0410;overflow-y:auto;--bg:#ff4f8b;--ink:#1b0410;--line:#1b0410}.slot{position:sticky;top:0;height:14px;background:#1b0410;z-index:2}#paperbox{width:min(360px,86vw,var(--fit,360px));margin:10px auto 14px;cursor:zoom-in}#paperbox.big{width:min(360px,86vw);cursor:zoom-out}#paper{position:static!important;display:block;width:100%;height:auto}.sbar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:14px 20px;background:#ff4f8b;z-index:2}.sbar p{flex:1 1 100%;font-weight:700}.shelf{display:flex;gap:6px;overflow-x:auto;flex:1 1 100%;scrollbar-width:none}.item{position:relative}.shelf .item{flex:none;width:104px}.shelf .item button{display:block;width:100%;padding:6px;border:0;border-radius:0;background:#fff;color:#1c1038;text-align:left}.shelf .item button:hover{background:#ffd400}.shelf img{display:block;height:78px;margin:0 auto}.shelf b,.shelf span{display:block;font-size:13px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.shelf span{font-weight:400}#recent2{margin-top:10px}#recent2 .item button{background:#c9b6f2}#recent2 .item button:hover{background:#ffd400}#recent:not(.none) #recentN{display:none}#recentO:empty{display:none}.nm{display:flex;align-items:center;gap:8px;flex:1 1 230px;font-weight:700;white-space:nowrap}.nm input{flex:1;min-width:0;min-height:44px;font-size:16px;background:#fff;color:#1b0410;border:0;padding:0 10px}.acts{display:flex;flex-wrap:wrap;gap:6px}.fly{position:fixed;z-index:20;transform-origin:0 0;pointer-events:none}.grid .item>button:first-child{width:100%}.grid .del{position:absolute;right:4px;top:4px;padding:4px 10px;font-size:14px;background:#c9b6f2}#backP{display:flex;gap:10px;align-items:center;font-weight:700}
+#mini{display:block;width:100%;height:230px;background:#1238c8;cursor:pointer}#live{position:sticky;top:-24px;z-index:2;margin-inline:-20px}@media(max-width:600px){#live{margin-inline:-16px}}
+#qs{display:grid;gap:4px;margin-top:10px}#qs button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;text-align:left;padding:8px 12px}#qs small{grid-column:1;font-size:14px;color:var(--sub);font-weight:400}#qs i{grid-row:1/3;grid-column:2;align-self:center;font-style:normal;font-weight:700}
+#quest h3{font-size:24px;font-weight:900;line-height:1.2;margin:6px 0 8px}#quest ul{list-style:none;padding:0;margin:14px 0}#quest li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;padding:7px 0;border-top:1px solid var(--line);font-weight:700}#quest li.ok{color:var(--good)}:root{--good:light-dark(#007a3d,#5fdc98)}#quest .won{background:#009a4d;color:#fff;font-weight:900;font-size:20px;padding:12px 14px}
+#goal{font-weight:700;margin-top:8px!important;color:var(--ink)!important}
+#chk div{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;gap:10px;padding:6px 0;border-top:1px solid var(--line)}#chk b{color:var(--good)}#chk .ng b{color:var(--hit)}
+@media(min-width:980px){.desk{height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr);grid-column:1}.desk .stage{height:auto;min-height:0}aside{position:sticky;top:0;height:100vh;overflow-y:auto;grid-row:1/3}#hide{display:block}.wide{grid-column:1/-1}main.solo{grid-template-columns:minmax(0,1fr)}main.solo aside{display:none}}
+@media(max-width:979px){#mini{height:200px}#live{position:static}}
+@media(max-width:819px){.sw{margin:0 14px 0 0;font-size:14px}.sl input{width:100%}.sl{flex:1 1 100%}.desk .stage{height:calc(100svh - 48px);min-height:500px;max-height:860px}.head{max-width:none;right:0}.sl span{white-space:nowrap;flex:none}.say{top:178px}[data-view=sky] .say small,#zoomer{display:none}[data-view=box] .bar button{padding:6px 9px;font-size:14px}.bar .sl{order:2}.head p{font-size:14px;line-height:1.45}.desk:not([data-view=box]) .big{font-size:38px;margin-top:4px}.desk:not([data-view=box]) h1{display:none}.desk:not([data-view=box]) #goal{margin-top:4px!important}.desk:not([data-view=box]) .big{margin-top:0}.desk:not([data-view=box]) .say{top:128px;left:16px;right:16px;text-align:left;font-size:14px;max-width:none}#views{overflow:visible}#views button{flex:1 1 auto;min-width:0;min-height:48px;padding:0 5px;font-size:15px}#views button[aria-pressed=true]{font-size:16px}.bar{padding:0 12px 12px;gap:6px}.bar button{padding:6px 10px;font-size:15px}.desk:not([data-view=box]):not([data-view=city]) #pick2,.desk.geo[data-view=city] #pick2{display:none}.sl{gap:12px}.sl input{height:40px}.sbar{padding:10px 14px}.acts{flex:1 1 100%}.acts button{flex:1 1 auto;padding:6px 8px;font-size:14px}.slot{height:10px}}
+@media(max-width:375px){.head p{font-size:13px}#sum{letter-spacing:-.03em}[data-view=box] .bar{gap:5px;padding-inline:8px}[data-view=box] .bar button{padding:6px 7px}}
 </style></head><body><main>
-<div class="stage" id="stage">
-  <div class="head"><h1>ぽろぽろボリューム</h1><div class="big"><span id="gfa">–</span><small>㎡</small></div><p id="sum">計算しています</p></div>
+<div class="desk" id="desk" data-view="box">
+<nav id="views" aria-label="見方"><button data-v="box" style="--b:#fff;--f:#151515">箱</button><button data-v="sky" style="--b:#0b7fd0;--f:#fff">空</button><button data-v="shade" style="--b:#ffcc00;--f:#141414">影</button><button data-v="cut" style="--b:#1238c8;--f:#fff">断面</button><button data-v="city" style="--b:#ff5a1f;--f:#2a0a02">街</button><button data-v="cards" style="--b:#c9b6f2;--f:#1c1038">くらべる</button><button id="save" style="--b:#ff4f8b;--f:#1b0410">保存</button><button id="hide" aria-pressed="false">画面を広く</button></nav>
+<div class="stage" id="stage"><canvas id="flat" hidden></canvas>
+  <div id="cards" hidden><div class="ctop"><span id="cardsO" role="status"></span><label>並べ方 <select id="order"><option value="far">広い順</option><option value="low">低い順</option><option value="open">足元が空く順</option></select></label></div><h3 id="keptH" hidden>保存したデータ</h3><p id="backP" hidden><span id="backT" role="status"></span> <button id="back">元に戻す</button></p><div id="kept" class="grid"></div><h3>いまの敷地で建つ形</h3><div id="grid" class="grid"></div></div>
+  <div class="head"><h1>ぽろぽろボリューム</h1><div class="big"><span id="gfa">–</span><small id="gu">㎡</small></div><p id="sum">計算しています</p><p id="goal"></p></div>
   <div class="say" id="say" aria-live="polite"></div>
-  <div class="bar"><button id="pick2" class="main">地図から敷地を選ぶ</button>
+  <div class="bar" id="bar"><button id="pick2" class="main">地図から敷地を選ぶ</button>
     <div class="seg" role="group" aria-label="高さ制限の扱い"><button id="mSlant">斜線制限</button><button id="mSky">天空率</button></div>
-    <div class="seg" role="group" aria-label="見せ方"><button id="aCut">削り落とす</button><button id="aPile">積み上げる</button></div>
-    <button id="play">もう一度</button><div class="seg" role="group" aria-label="拡大と縮小"><button id="zo" aria-label="建物を縮小">−</button><button id="zi" aria-label="建物を拡大">＋</button></div><button id="cage" aria-pressed="false">斜線の面</button>
+    <div class="seg" data-on="box" role="group" aria-label="見せ方"><button id="aCut">削り落とす</button><button id="aPile">積み上げる</button></div>
+    <button id="play" data-on="box">もう一度</button><div class="seg" id="zoomer" data-on="box" role="group" aria-label="拡大と縮小"><button id="zo" aria-label="建物を縮小">−</button><button id="zi" aria-label="建物を拡大">＋</button></div><button id="cage" data-on="box" aria-pressed="false">斜線の面</button>
+    <label class="sl" data-on="sky"><span id="eyeO">測定点</span><input type="range" id="eye" min="0" max="1" step="1"></label><button id="eyeW" data-on="sky">一番厳しい点</button>
+    <button id="sunp" data-on="shade" aria-pressed="false">一日を流す</button><label class="sl" data-on="shade"><span>時刻</span><input type="range" id="hour2" min="8" max="16" step="0.05"></label>
+    <div class="seg" data-on="cut" role="group" aria-label="断面の向き"><button id="cutYdir">奥行き方向</button><button id="cutXdir">間口方向</button></div><label class="sl" data-on="cut"><span>切る位置</span><input type="range" id="cutx" min="0" max="10" step="1"></label>
+    <label class="sl" data-on="city"><span>街を回す</span><input type="range" id="turn" min="-180" max="180" step="2" value="-36"></label><label class="sl" data-on="city"><span>周りの高さ（仮） <output id="townO">3階</output></span><input type="range" id="town" min="0" max="12" step="1" value="3"></label>
   </div>
-</div>
+  <div id="slip" hidden role="dialog" aria-label="保存"><div class="slot"></div><div id="paperbox"><canvas id="paper" title="押すと拡大" role="img" aria-label="結果のレシート"></canvas></div><div class="sbar"><p id="slipO" role="status"></p><div class="shelf" id="recent1"></div><label class="nm">名前 <input id="slipName" maxlength="40" placeholder="例：角地の案A" autocomplete="off"></label><div class="acts"><button id="slipSave">ファイルに書き出す</button><button id="open1">ファイルを読み込む</button><button id="slipImg">画像</button><button id="slipX">閉じる</button></div></div></div>
+</div></div>
 <aside>
+  <section id="recent"><div class="top"><h2>直近のデータ</h2><button id="open2">ファイルを読み込む</button></div><p class="note" id="recentN">「保存」を押すと、敷地と条件がここに並びます。アイコンを押すと続きから始められます。</p><div class="shelf" id="recent2"></div><p id="recentO" role="status"></p><input type="file" id="file" accept=".json,application/json" hidden></section>
+  <section id="play6"><h2>お題で試す</h2><p class="note">高さ制限が主役の、架空のプロジェクトです。条件を動かして達成を目指します。</p><div id="qs"></div><div id="quest" hidden></div></section>
   <section id="site">
     <div id="mapwrap"><canvas id="mapc" aria-hidden="true"></canvas><svg id="plan" role="application" aria-label="敷地図。頂点を引いて形を変える"></svg>
       <div class="tools"><div class="seg" role="group" aria-label="描き方"><button id="t_edit" aria-pressed="true">調整</button><button id="t_free" aria-pressed="false">手描き</button><button id="t_corner" aria-pressed="false">角を打つ</button></div></div>
@@ -76,6 +103,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
       <label class="lab" style="margin-top:12px">真北の向き <output id="northO"></output><input type="range" id="north" min="-180" max="180" step="1"></label>
     </div>
   </section>
+  <section id="live"><canvas id="mini" role="img" aria-label="いまの条件の断面"></canvas></section>
   <section><h2>規定</h2><div class="f">
     <label class="wide">用途地域<select id="zone"></select></label>
     <label>指定容積率 %<input type="number" id="far" min="50" max="1300" step="10"></label>
@@ -99,14 +127,16 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
   <section class="span"><div class="pair" id="pair"></div><p id="verdict" style="margin-top:12px"></p></section>
   <section><h2 id="cutH">落ちた箱の理由</h2><div class="cut" id="cut"></div></section>
   <section><h2>各階の面積</h2><div class="fl" id="fl"></div></section>
+  <section class="span"><h2>検算</h2><p class="note">積むときとは別の手順で、答えを規定に当て直した結果です。天空率は4倍の細かさで測り直しています。</p><div id="chk"></div><div class="row"><button id="copy">この状態を文字で写す</button><span id="copyO" role="status"></span></div></section>
   <section class="span"><h2>余裕のなさ</h2><p id="tight"></p>
     <label class="lab" style="margin-top:12px;max-width:520px">冬至の影 <output id="hourO"></output><input type="range" id="hour" min="8" max="16" step="0.25"></label></section>
   <section class="span"><details id="law"><summary>計算の前提と、まだ見ていないこと</summary><div class="note"><ul>
     <li>初期ボリュームの当たりをつけるための試算です。申請や事業判断には、所管の特定行政庁の取扱いと専用ソフトで確認してください。</li>
     <li>床は敷地の広さに応じて0.5〜8mの升目と階高で数え、絵ではそれをさらに細かい箱に割って見せています。斜線の内側に収まる分だけを数えるので、実際に納まる量より少なめに出ます。最大ボリュームは多数の後退パターンを試した中の最良で、数学的な最大の証明ではありません。</li>
     <li>容積率は、指定容積率と、前面道路幅員（12m未満）×0.4または0.6の小さい方。共用廊下や駐車場などの不算入、特定道路の緩和は入れていません。</li>
+    <li>「最大」は、後退の取り方を変えた複数の形に下の階から順に箱を積み、その中で延床が最も大きかった案です。数学的に一番大きい形とは限らず、特に天空率では形を工夫するとさらに増えることがあります。</li>
     <li>道路斜線は適用距離、後退緩和、2以上の道路の緩和、12m以上の道路の1.5勾配を含みます。2以上の道路は最大幅員だけで扱う略算です。</li>
-    <li>天空率は道路斜線と隣地斜線を置き換えます。道路の反対側（幅員の半分以内の間隔）と、隣地の外16m・12.4mで、適合建築物より0.02%以上大きいことを確かめます。角地では、狭い道路を実際の幅員のまま比べるため厳しめに出ます。北側斜線の天空率は使いません。</li>
+    <li>天空率は道路斜線と隣地斜線を置き換えます。道路の反対側（幅員の半分以内の間隔）と、隣地の外16m・12.4mで、適合建築物より0.04%以上大きいことを確かめます。角地では、狭い道路を実際の幅員のまま比べるため厳しめに出ます。北側斜線の天空率は使いません。</li>
     <li>日影は冬至の8時から16時（真太陽時）を10分刻みで、5mと10mのラインで確かめます。道路の緩和は含み、北海道の時間帯と、隣の区域へ落ちる影の規制は含みません。</li>
     <li>敷地境界は地図から読んだ目安です。地理院地図の建物や道路縁には誤差があり、筆界は載っていません。確定測量図などの寸法で直してください。</li>
     <li>高低差、公園や水面の緩和、2つの用途地域にまたがる敷地、地区計画、高度利用地区、総合設計、避難や採光などの単体規定は見ていません。</li></ul></div></details></section>
@@ -117,5 +147,9 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 <script src="engine.js"></script>
 <script src="shape.js"></script>
 <script src="map.js"></script>
+<script src="check.js"></script>
+<script src="projects.js"></script>
+<script src="store.js"></script>
+<script src="views.js"></script>
 <script src="app.js"></script>
 </body></html>

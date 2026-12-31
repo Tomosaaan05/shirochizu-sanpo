@@ -12,14 +12,14 @@ const SITES = {
   wide: {pts: [[0, 0], [36, 0], [36, 28], [0, 28]], edges: [R(12, 1), R(), R(), R()]}
 };
 const copy = o => JSON.parse(JSON.stringify(o));
-const DEF = {...copy(SITES.std), north: 15, zone: 'shogyo', far: 700, bcr: 80, abs: 0, kodo: '', shade: '', plane: 4, lat: 35.7, geo: null, px: 'auto', fh: 3.5, sbRoad: 0, sbSide: .5, plate: 60, shape: 'low', mode: 'sky', anim: 'cut', hour: 12};
+const DEF = {...copy(SITES.std), north: 15, zone: 'shogyo', far: 700, bcr: 80, abs: 0, kodo: '', shade: '', plane: 4, lat: 35.7, geo: null, px: 'auto', fh: 3.5, sbRoad: 0, sbSide: .5, plate: 60, shape: 'low', mode: 'sky', anim: 'cut', hour: 12, view: 'box', cut: null, cutY: null, cutDir: 'y', quest: ''};
 let st = copy(DEF), sel = 0, selV = -1, undo = [], out = null, cage = false;
 const NUM = {far: [50, 1300], bcr: [30, 100], abs: [0, 200], sbRoad: [0, 20], sbSide: [0, 20], fh: [2.5, 6], plate: [20, 1000], lat: [24, 46]};
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---------- 敷地図 ----------
-const svg = $('plan'), wrap = $('mapwrap'), site = $('site'), SH = window.Shape, map = createMap(() => paint());
-let view = null, drag = null, tool = 'edit', draft = null, full = false, waiting = false;
+const svg = $('plan'), wrap = $('mapwrap'), site = $('site'), SH = window.Shape, map = createMap(() => { paint(); clearTimeout(tt); tt = setTimeout(() => { if (out && ['city', 'shade', 'sky', 'cut'].includes(st.view)) { vw.VIEW[st.view].prep(); vw.go(); } }, 120); });
+let tt = 0, view = null, drag = null, tool = 'edit', draft = null, full = false, waiting = false;
 const fingers = new Map(); let pinch = null;
 const size = () => { view.w = wrap.clientWidth || 340; view.h = wrap.clientHeight || 320; };
 function fit() {
@@ -170,17 +170,17 @@ for (const k of ['plane']) $(k).onchange = ev => { push(); st[k] = +ev.target.va
 $('px').onchange = ev => { st.px = ev.target.value; save(); show(); };
 $('north').oninput = ev => { st.north = +ev.target.value; drawPlan(); $('northO').textContent = st.north + '°'; };
 $('north').onpointerdown = push; $('north').onchange = () => change();
-$('hour').oninput = ev => { st.hour = +ev.target.value; light(); save(); };
-const pick = (id, k, v, re) => $(id).onclick = () => { st[k] = v; re ? change() : (sync(), save(), show()); };
+$('hour').oninput = ev => { st.hour = +ev.target.value; $('hour2').value = st.hour; light(); save(); vw.go(); };
+const pick = (id, k, v, re) => $(id).onclick = () => { st[k] = v; re ? change() : (sync(), save(), show(k === 'anim')); };
 pick('mSlant', 'mode', 'slant'); pick('mSky', 'mode', 'sky'); pick('aCut', 'anim', 'cut'); pick('aPile', 'anim', 'pile'); pick('sLow', 'shape', 'low', 1); pick('sTall', 'shape', 'tall', 1);
 for (const [i, f] of [['zi', 1.25], ['zo', .8]]) $(i).onclick = () => { zoom = Math.min(5, Math.max(.4, zoom * f)); const h = cam.top / f; if (h < 1) return; cam.top = h; cam.bottom = -h; cam.right = h * asp; cam.left = -h * asp; cam.updateProjectionMatrix(); draw(); };
-$('play').onclick = () => show(); $('cage').onclick = () => { cage = !cage; sync(); if (cageObj) cageObj.visible = cage; draw(); };
+$('play').onclick = () => show(true); $('cage').onclick = () => { cage = !cage; sync(); if (cageObj) cageObj.visible = cage; draw(); };
 function sync() {
   for (const k of [...Object.keys(NUM), 'zone', 'kodo', 'shade', 'plane', 'px', 'north', 'hour']) $(k).value = st[k];
   $('northO').textContent = st.north + '°';
-  for (const [i, k, v] of [['mSlant', 'mode', 'slant'], ['mSky', 'mode', 'sky'], ['aCut', 'anim', 'cut'], ['aPile', 'anim', 'pile'], ['sLow', 'shape', 'low'], ['sTall', 'shape', 'tall']]) $(i).setAttribute('aria-pressed', st[k] === v);
+  for (const [i, k, v] of [['mSlant', 'mode', 'slant'], ['mSky', 'mode', 'sky'], ['aCut', 'anim', 'cut'], ['aPile', 'anim', 'pile'], ['sLow', 'shape', 'low'], ['sTall', 'shape', 'tall'], ['cutYdir', 'cutDir', 'y'], ['cutXdir', 'cutDir', 'x']]) $(i).setAttribute('aria-pressed', st[k] === v);
   $('cage').setAttribute('aria-pressed', cage); $('undo').disabled = !undo.length; $('delV').disabled = selV < 0 || st.pts.length < 4;
-  const g = !!st.geo; $('north').disabled = $('lat').disabled = g; $('northO').textContent = g ? '地図に合わせています' : st.north + '°'; site.classList.toggle('geo', g); $('off').hidden = $('here').hidden = !g;
+  const g = !!st.geo; $('north').disabled = $('lat').disabled = g; $('northO').textContent = g ? '地図に合わせています' : st.north + '°'; site.classList.toggle('geo', g); $('desk').classList.toggle('geo', g); $('off').hidden = $('here').hidden = !g;
   $('est').textContent = st.edges.some(e => e.road && e.est) ? '道路の幅員は地図の道路縁から測った目安です。実際の幅員は自治体の道路台帳で確かめてください。' : '';
   if (draft && draft.length) $('undo').disabled = false;
   drawPlan(); dims();
@@ -188,19 +188,21 @@ function sync() {
 const save = () => { try { localStorage.setItem('volume1', JSON.stringify(st)); } catch (e) {} };
 // 計算は別スレッドで。新しい入力が来たら古い計算は捨てる
 let timer = 0, job = null, turn = 0;
-function change() { rebase(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
+let busy = true;
+function change() { busy = true; document.body.dataset.busy = 1; rebase(); quest(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
+const worker = () => { const u = URL.createObjectURL(new Blob([`(${VolumeEngine})(self);const checkVolume=${checkVolume};onmessage=e=>{let r;try{const i=e.data,V=self.Volume;r=V.plain(i);r.check={slant:checkVolume(V,i,r,'slant'),sky:checkVolume(V,i,r,'sky')}}catch(x){r={error:x.message}}postMessage(r)}`], {type: 'text/javascript'})), w = new Worker(u); URL.revokeObjectURL(u); return w; };
 const input = () => ({...copy(st), cell: V.autoCell(Math.abs(V.area(st.pts)))});
 function run() {
   $('err').textContent = ''; const id = ++turn, inp = input(); if (job) { job.terminate(); job = null; }
-  const done = r => { if (id !== turn) return; job = null; if (r.error) fail(r.error); else { out = r; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else show(); } };
+  const done = r => { if (id !== turn) return; job = null; busy = false; delete document.body.dataset.busy; if (r.error) fail(r.error); else { out = r; out.inp = inp; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else { show(); shelve(); if (wantSave) { wantSave = false; vw.receipt.open(); } } } };
   if (!inp.edges.some(e => e.road)) return fail('道路に接する辺を選び、「隣地」を押して「道路」に変えてください');
-  const local = () => { try { done(V.plain(inp)); } catch (e) { done({error: e.message}); } };
+  const local = () => { try { const r = V.plain(inp); r.check = {slant: checkVolume(V, inp, r, 'slant'), sky: checkVolume(V, inp, r, 'sky')}; done(r); } catch (e) { done({error: e.message}); } };
   try {
-    const u = URL.createObjectURL(new Blob([`(${VolumeEngine})(self);onmessage=e=>{let r;try{r=self.Volume.plain(e.data)}catch(x){r={error:x.message}}postMessage(r)}`], {type: 'text/javascript'})); job = new Worker(u); URL.revokeObjectURL(u);
+    job = worker();
     job.onmessage = e => { const w = job; done(e.data); if (w) w.terminate(); }; job.onerror = () => { job = null; if (id === turn) local(); }; job.postMessage(inp);
   } catch (e) { job = null; local(); }
 }
-function fail(t) { out = null; $('err').textContent = t; $('say').textContent = ''; $('gfa').textContent = '–'; $('sum').textContent = t; for (const i of ['pair', 'cut', 'fl', 'verdict', 'tight']) $(i).textContent = ''; clear(); draw(); }
+function fail(t) { busy = false; delete document.body.dataset.busy; out = last = null; quest(); $('chk').textContent = ''; $('err').textContent = t; $('say').textContent = ''; $('gfa').textContent = '–'; $('sum').textContent = t; for (const i of ['pair', 'cut', 'fl', 'verdict', 'tight']) $(i).textContent = ''; clear(); draw(); }
 
 // ---------- 3D ----------
 let ren, scene, cam, ctl, group, sunL, mesh, cageObj, frame = 0, anim = null, okGL = true;
@@ -211,8 +213,9 @@ try {
   ctl = new THREE.OrbitControls(cam, ren.domElement); ctl.enableZoom = false; ctl.enablePan = false; ren.domElement.style.touchAction = 'pan-y'; ctl.maxPolarAngle = 1.5; ctl.addEventListener('change', draw);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a8a, .78)); sunL = new THREE.DirectionalLight(0xffffff, .34); sunL.castShadow = true; sunL.shadow.mapSize.set(2048, 2048); sunL.shadow.bias = -.0008; sunL.shadow.normalBias = .05; scene.add(sunL, sunL.target);
 } catch (e) { okGL = false; $('say').textContent = 'この端末では3Dを表示できません。数値は下に出ます'; }
-function draw() { if (okGL && !frame) frame = requestAnimationFrame(tick); }
-function resize() { if (!okGL) return; const s = $('stage'); ren.setSize(s.clientWidth, s.clientHeight); asp = s.clientWidth / s.clientHeight; if (asp > 1) cam.setViewOffset(s.clientWidth, s.clientHeight, -s.clientWidth * .13, 0, s.clientWidth, s.clientHeight); else cam.setViewOffset(s.clientWidth, s.clientHeight, 0, -10, s.clientWidth, s.clientHeight); aim(); draw(); }
+function draw() { if (okGL && !frame && st.view === 'box') frame = requestAnimationFrame(tick); }
+function resize() { if (!okGL) return; const s = $('stage'); ren.setSize(s.clientWidth, s.clientHeight); asp = s.clientWidth / s.clientHeight; if (asp > 1) cam.setViewOffset(s.clientWidth, s.clientHeight, -s.clientWidth * .13, 0, s.clientWidth, s.clientHeight); else { const top = 205, free = s.clientHeight - top - $('bar').offsetHeight; snug = Math.min(1, Math.max(.5, free / (s.clientWidth * .74))); cam.setViewOffset(s.clientWidth, s.clientHeight, 0, s.clientHeight / 2 - top - free / 2, s.clientWidth, s.clientHeight); } aim(); draw(); }
+let snug = 1; // 縦長の画面で、文字とボタンの間に建物を収める倍率
 function clear() { anim = null; if (group) { scene.remove(group); group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); } group = mesh = cageObj = null; }
 function light() {
   $('hourO').textContent = `${Math.floor(st.hour)}時${st.hour % 1 ? st.hour % 1 * 60 + '分' : ''}`;
@@ -224,7 +227,7 @@ function light() {
 let reach = 30, centre = new THREE.Vector3(), aimed = '', asp = 1, zoom = 1;
 function aim() {
   if (!out || !okGL) return;
-  const half = reach * 1.12 * (asp < 1 ? 1.1 / asp : 1) / zoom, dist = reach * 6;
+  const half = reach * 1.12 * (asp < 1 ? 1.1 / asp / snug : 1) / zoom, dist = reach * 6;
   cam.top = half; cam.bottom = -half; cam.right = half * asp; cam.left = -half * asp;
   const e = out.S.E[out.S.main], th = out.S.th, ox = e.out[0] * Math.cos(th) - e.out[1] * Math.sin(th), oy = e.out[0] * Math.sin(th) + e.out[1] * Math.cos(th);
   const v = new THREE.Vector3(ox - oy, 1.05, -(oy + ox)).normalize().multiplyScalar(dist);
@@ -234,16 +237,30 @@ const poly = (p, y, mat) => { const g = new THREE.ShapeGeometry(new THREE.Shape(
 const line = (p, y, color, loop) => new (loop ? THREE.LineLoop : THREE.Line)(new THREE.BufferGeometry().setFromPoints(p.map(q => new THREE.Vector3(q[0], y, -q[1]))), new THREE.LineBasicMaterial({color}));
 
 const ORDER = ['setback', 'abs', 'road', 'side', 'north', 'kodo', 'sky', 'shade', 'bcr', 'slim', 'far'];
-function show() {
+// 画面に出ている形を覚えておき、次の形との差だけを動かす。全部を積み直すのは、敷地を替えたときと「もう一度」だけ
+let shown = null;
+const snap = r => ({S: out.S, H: r.H, fh: st.fh, mode: r === out.slant ? 'slant' : 'sky'});
+function before(o, S) { // 前の形の階数を、いまの升目の位置で読む
+  if (!o) return null; const a = S.th - o.S.th, c = Math.cos(a), s = Math.sin(a); return S.cells.map(q => { const x = q.x * c - q.y * s, y = q.x * s + q.y * c, i = Math.floor((x - o.S.ox) / o.S.u), j = Math.floor((y - o.S.oy) / o.S.u), k = i < 0 || j < 0 || i >= o.S.nx || j >= o.S.ny ? -1 : o.S.idx[j * o.S.nx + i]; return k < 0 ? 0 : Math.round(o.H[k] * o.fh / st.fh); });
+}
+function tally(r, N) { const cnt = {}; out.S.cells.forEach((c, k) => { for (let f = r.H[k] + 1; f <= N; f++) { const w = r.reason(k, f); cnt[w] = (cnt[w] || 0) + 1; } }); return {cnt, phases: ORDER.filter(k => cnt[k])}; }
+function show(again) {
   if (!out) return;
   const S = out.S, r = out[st.mode], fh = st.fh, u = S.u;
-  clear(); if (!r) { $('say').textContent = 'この方法では建てられる箱がありません'; return draw(); }
+  clear(); if (!r) { last = null; quest(); $('say').textContent = 'この方法では建てられる箱がありません'; return draw(); }
   // 落とし始めの塊：高さは答えより一回り大きく、箱が多すぎない範囲で
-  const other = out[st.mode === 'sky' ? 'slant' : 'sky'], topF = Math.max(r.floors, Math.min(other ? other.floors : 0, r.floors * 1.6)), N = Math.max(r.floors, Math.min(88, Math.ceil(topF * 1.12) + 2));
-  const cnt = {}; S.cells.forEach((c, k) => { for (let f = r.H[k] + 1; f <= N; f++) { const w = r.reason(k, f); cnt[w] = (cnt[w] || 0) + 1; } });
-  const phases = ORDER.filter(k => cnt[k]);
-  panels(r, cnt, phases, N);
-  if (okGL) {
+  // 高さは斜線制限と天空率で共通にして、切り替えても縮尺が変わらないようにする
+  const topF = Math.max(...['slant', 'sky'].map(m => out[m] ? out[m].floors : 0)), N = Math.max(topF, Math.min(88, Math.ceil(topF * 1.12) + 2)), {cnt, phases} = tally(r, N);
+  last = {cnt, phases, N}; panels(r, cnt, phases, N); quest(); vw.drawMini();
+  if (st.view !== 'box') { shown = snap(r); aimed = ''; vw.fit(); vw.VIEW[st.view].prep(); vw.go(); return; }
+  if (!okGL) return;
+  const full = again === true || !shown;
+  // 天空率の「もう一度」は、斜線制限の形を通ってから天空率の形へ
+  if (full && st.mode === 'sky' && out.slant && st.anim === 'cut' && !calm.matches) { const o = out; build(out.slant, N, null); anim.next = () => { if (o === out) { clear(); build(r, N, shown); } }; } else build(r, N, full ? null : shown);
+}
+function build(r, N, from) {
+  const S = out.S, fh = st.fh, u = S.u, {cnt, phases} = tally(r, N), old = before(from, S), shift = from && from.mode !== (r === out.slant ? 'slant' : 'sky'); shown = snap(r);
+  {
     const P = S.P, xs = P.map(p => p[0]), ys = P.map(p => p[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2, ct = Math.cos(S.th), sn = Math.sin(S.th);
     reach = Math.max(Math.hypot(Math.max(...xs) - mx, Math.max(...ys) - my) * 1.25, N * fh * .66) + 3; centre.set(mx * ct - my * sn, N * fh * .43, -(mx * sn + my * ct));
     group = new THREE.Group(); group.rotation.y = S.th; scene.add(group);
@@ -264,11 +281,11 @@ function show() {
     group.add(seg(pl, ink), seg(gr, css('--sub')));
     const dots = (ps, color, y) => { if (ps.length) group.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(ps.map(p => new THREE.Vector3(p.x, y, -p.y))), new THREE.PointsMaterial({color, size: 5, sizeAttenuation: false}))); };
     if (r.sky) dots(r.sky, RULE.sky[1], .1); if (r.shade) { dots(r.shade.filter(p => p.line === 0), RULE.shade[1], .1); dots(r.shade.filter(p => p.line === 1), '#a99bd6', .1); }
-    const made = boxes(S, r, N, phases); mesh = made.mesh; group.add(mesh);
+    const made = boxes(S, r, N, phases, old); mesh = made.mesh; group.add(mesh);
     $('pxO').textContent = `いまは ${fmt(made.px, 2)}m 角・約${fmt(made.count / 1e4, made.count < 1e5 ? 1 : 0)}万個${st.px !== 'auto' && made.px > st.px * 1.2 ? '。箱が多すぎるため、描ける細かさに抑えています' : ''}`;
     cageObj = makeCage(S, N * fh); cageObj.visible = cage; group.add(cageObj);
-    const key = JSON.stringify([st.pts, N, st.fh, S.th]); if (key !== aimed) { aimed = key; aim(); }
-    light(); start(phases, cnt, {u, r, uni: made.uni, end: made.end});
+    const key = JSON.stringify([st.pts, Math.round(Math.log(N * st.fh) / Math.log(1.3)), S.th]); if (key !== aimed) { aimed = key; aim(); }
+    light(); start(phases, cnt, {u, r, uni: made.uni, end: made.end, old, gone: made.gone, come: made.come, shift});
   }
 }
 // 斜線の面（後退・絶対高さを除く、高さの上限）を網で描く
@@ -280,62 +297,63 @@ function makeCage(S, top) {
   return new THREE.LineSegments(g, new THREE.LineBasicMaterial({vertexColors: true}));
 }
 // 規定で決まる一階分の箱を、さらに細かい立方体に割る。動きは頂点シェーダーで計算する
-const PH = 1.5, SP = 1.25, BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], coarse = matchMedia('(pointer: coarse)').matches;
-function boxes(S, r, N, phases) {
-  const cut = st.anim === 'cut', u = S.u, fh = st.fh, at = (i, j, f) => { const k = i < 0 || j < 0 || i >= S.nx || j >= S.ny ? -1 : S.idx[j * S.nx + i]; return k >= 0 && r.H[k] >= f; };
-  let floors = 0; S.cells.forEach((c, k) => { for (let f = 1; f <= (cut ? N : r.H[k]); f++) if (!(cut && buried(c, k, f))) floors++; });
-  function buried(c, k, f) { return r.H[k] > f && at(c.i - 1, c.j, f) && at(c.i + 1, c.j, f) && at(c.i, c.j - 1, f) && at(c.i, c.j + 1, f); }
+const PH = .72, BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], coarse = matchMedia('(pointer: coarse)').matches;
+// old があれば、前の形から消える箱・残る箱・足す箱に分ける。なければ敷地いっぱいの塊から消すか、下から積む
+function boxes(S, r, N, phases, old) {
+  const cut = st.anim === 'cut', u = S.u, fh = st.fh, keep = old ? r.H.map ? Array.from(r.H, (h, k) => Math.min(h, old[k])) : old : r.H;
+  const at = (i, j, f) => { const k = i < 0 || j < 0 || i >= S.nx || j >= S.ny ? -1 : S.idx[j * S.nx + i]; return k >= 0 && keep[k] >= f; };
+  const buried = (c, k, f) => (old || cut) && keep[k] > f && at(c.i - 1, c.j, f) && at(c.i + 1, c.j, f) && at(c.i, c.j - 1, f) && at(c.i, c.j + 1, f), top = k => old ? Math.max(r.H[k], old[k]) : cut ? N : r.H[k];
+  let floors = 0, gone = 0, come = 0, hi = 0, lo = 1e3; S.cells.forEach((c, k) => { for (let f = 1; f <= top(k); f++) if (!buried(c, k, f)) floors++; if (old) { if (old[k] > r.H[k]) { gone += old[k] - r.H[k]; hi = Math.max(hi, old[k]); } if (old[k] < r.H[k]) { come += r.H[k] - old[k]; lo = Math.min(lo, old[k] + 1); } } });
   const budget = st.px === 'auto' ? coarse ? 9e4 : 26e4 : coarse ? 25e4 : 9e5, want = st.px === 'auto' ? .25 : +st.px, total = n => floors * n * n * Math.max(1, Math.round(fh / u * n));
   let n = Math.max(1, Math.round(u / want)); while (n > 1 && total(n) > budget) n--;
-  const m = Math.max(1, Math.round(fh / u * n)), px = u / n, ph = fh / m, count = floors * n * n * m, pos = new Float32Array(count * 3), mot = new Float32Array(count * 4), col = new Uint8Array(count * 3);
-  const any = Object.fromEntries(ORDER.map(k => [k, [1, 3, 5].map(q => parseInt(RULE[k][1].substr(q, 2), 16))])), per = Math.min(.42, 5 / r.floors), xs = S.P.map(p => p[0]), ys = S.P.map(p => p[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
-  let q = 0;
-  S.cells.forEach((c, k) => { const H = r.H[k], stop = r.reason(k, H + 1);
-    for (let f = 1; f <= (cut ? N : H); f++) { if (cut && buried(c, k, f)) continue; const why = f > H ? r.reason(k, f) : '', p = phases.indexOf(why);
+  const m = Math.max(1, Math.round(fh / u * n)), px = u / n, ph = fh / m, count = floors * n * n * m, pos = new Float32Array(count * 3), mot = new Float32Array(count * 2), col = new Uint8Array(count * 3);
+  const any = Object.fromEntries(ORDER.map(k => [k, [1, 3, 5].map(q => parseInt(RULE[k][1].substr(q, 2), 16))])), xs = S.P.map(p => p[0]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, half = (Math.max(...xs) - Math.min(...xs)) / 2 || 1;
+  // 消す：上の階から順に一段ずつ光り、中央から左右へ消える。足す：下の階から、升ごとの塊で落ちてはまる
+  const T0 = old ? .05 : .45, row = old ? Math.min(.05, .55 / Math.max(1, hi)) : Math.min(.03, .34 / N), wipe = (f, x) => (( old ? hi : N) - f) * row + Math.abs(x - mx) / half * .16, T1 = gone ? T0 + hi * row * .6 + .2 : T0, base = old ? lo : 1, high = Math.max(1, r.floors - base + 1), per = Math.min(old ? .09 : .2, (old ? .9 : 2.6) / high);
+  let q = 0, end = T0;
+  S.cells.forEach((c, k) => { const H = r.H[k], stop = r.reason(k, H + 1), bit = Math.abs(Math.sin(c.i * 12.9 + c.j * 78.2) * 43758.5) % 1;
+    for (let f = 1; f <= top(k); f++) { if (buried(c, k, f)) continue; const why = f > H ? r.reason(k, f) : '', drop = !why && (old ? f > old[k] : !cut);
+      const t = why ? T0 + (old ? 0 : phases.indexOf(why) * PH) + wipe(f, c.x) : drop ? T1 + .34 + (f - base) * per + bit * .22 : 0, kind = why ? 1 : drop ? 2 : 0; if (kind) end = Math.max(end, t + .3);
       for (let l = 0; l < m; l++) for (let b = 0; b < n; b++) for (let a = 0; a < n; a++, q++) {
-        const x = c.x - u / 2 + (a + .5) * px, y = c.y - u / 2 + (b + .5) * px, z = (f - 1) * fh + (l + .5) * ph, I = c.i * n + a, J = c.j * n + b, L = (f - 1) * m + l, r1 = Math.random(), r2 = Math.random();
-        pos.set([x, z, -y], q * 3);
-        const dx = x - mx, dz = my - y, d = Math.hypot(dx, dz) || 1, v = 2 + 4 * r2;
-        if (why) mot.set([.7 + p * PH + (1 - z / (N * fh)) * SP * .55 + r1 * SP * .6, dx / d * v + (r1 - .5) * 2, dz / d * v + (r2 - .5) * 2, 1 + 2 * r1], q * 4);
-        else mot.set([cut ? 1e6 : .2 + (f - 1) * per + l / m * .2 + r1 * .5, 0, 0, r2], q * 4);
+        const x = c.x - u / 2 + (a + .5) * px, y = c.y - u / 2 + (b + .5) * px, z = (f - 1) * fh + (l + .5) * ph, I = c.i * n + a, J = c.j * n + b, L = (f - 1) * m + l, r1 = Math.random();
+        pos.set([x, z, -y], q * 3); mot.set([t, kind], q * 2);
         const tone = Math.pow(((f - 1) * m + l + .5) / (Math.max(1, H) * m), 1.5) * 17, w = any[why || stop], on = why || BAYER[((I - J) & 3) * 4 + (L & 3)] < tone, g = (l === 0 ? .8 : 1) * (.86 + .14 * r1);
         col.set(on ? w.map(e => e * g) : [255 * g, 255 * g, 255 * g], q * 3);
       } } });
-  const base = new THREE.BoxGeometry(px * .97, ph * .97, px * .97), g = new THREE.InstancedBufferGeometry(); g.index = base.index; g.attributes.position = base.attributes.position; g.attributes.normal = base.attributes.normal; g.instanceCount = count;
-  g.setAttribute('aPos', new THREE.InstancedBufferAttribute(pos, 3)); g.setAttribute('aMot', new THREE.InstancedBufferAttribute(mot, 4)); g.setAttribute('color', new THREE.InstancedBufferAttribute(col, 3, true));
-  const uni = {uT: {value: 0}, uCut: {value: cut ? 1 : 0}, uRest: {value: ph / 2}};
-  const head = `attribute vec3 aPos; attribute vec4 aMot; uniform float uT, uCut, uRest;
-mat3 turn(vec3 a, float t) { a = normalize(a); float s = sin(t), c = cos(t), o = 1. - c; return mat3(o*a.x*a.x+c, o*a.x*a.y+a.z*s, o*a.z*a.x-a.y*s, o*a.x*a.y-a.z*s, o*a.y*a.y+c, o*a.y*a.z+a.x*s, o*a.z*a.x+a.y*s, o*a.y*a.z-a.x*s, o*a.z*a.z+c); }
-void fall(out vec3 p, out mat3 m, out float s) {
-  p = aPos; m = mat3(1.); s = 1.; float d = uT - aMot.x;
-  if (uCut > .5) { if (d > 0.) { float G = 26., v = aMot.w, h = max(0., aPos.y - uRest), T = (v + sqrt(v*v + 2.*G*h)) / G, b = (G*T - v) * .32, T2 = 2.*b / G, e = min(d, T + T2);
-    p.y = d < T ? aPos.y + v*d - G*d*d*.5 : d < T + T2 ? uRest + b*(d-T) - G*(d-T)*(d-T)*.5 : uRest; p.xz += aMot.yz * e; m = turn(vec3(aMot.y, .3, aMot.z), e * 4.); s = clamp(1. - (d - T - T2 - .25) / .5, 0., 1.); } }
-  else { float h = 34., T = sqrt(h / 20.); if (d < 0.) s = 0.; else if (d < T) p.y += h - 20.*d*d; else { float e = d - T; if (e < .25) p.y += 5.*e - 20.*e*e; } } }
+  const geo = new THREE.BoxGeometry(px * .97, ph * .97, px * .97), g = new THREE.InstancedBufferGeometry(); g.index = geo.index; g.attributes.position = geo.attributes.position; g.attributes.normal = geo.attributes.normal; g.instanceCount = count;
+  g.setAttribute('aPos', new THREE.InstancedBufferAttribute(pos, 3)); g.setAttribute('aMot', new THREE.InstancedBufferAttribute(mot, 2)); g.setAttribute('color', new THREE.InstancedBufferAttribute(col, 3, true));
+  const uni = {uT: {value: 0}};
+  const head = `attribute vec3 aPos; attribute vec2 aMot; uniform float uT;
+void go(out vec3 p, out float s, out float glow) {
+  p = aPos; s = 1.; glow = 0.; float d = uT - aMot.x;
+  if (aMot.y > 1.5) { float e = -d; if (e > .34) s = 0.; else if (e > 0.) p.y += 150. * e * e; else glow = clamp(1. - d / .14, 0., 1.) * .7; }
+  else if (aMot.y > .5) { if (d > 0.) { glow = 1.; s = d < .07 ? 1. : clamp(1. - (d - .07) / .09, 0., 1.); } } }
 `;
-  const patch = M => { M.onBeforeCompile = sh => { Object.assign(sh.uniforms, uni); sh.vertexShader = head + sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 fp; mat3 fm; float fs; fall(fp, fm, fs); vec3 objectNormal = fm * normal;').replace('#include <begin_vertex>', (M.isMeshDepthMaterial ? 'vec3 fp; mat3 fm; float fs; fall(fp, fm, fs);' : '') + 'vec3 transformed = fp + fm * position * fs;'); }; return M; };
+  const patch = M => { M.onBeforeCompile = sh => { Object.assign(sh.uniforms, uni); sh.vertexShader = head + sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_COLOR\nvec3 gp; float gs, gl; go(gp, gs, gl); vColor.rgb = mix(vColor.rgb, vec3(1.25), gl);\n#endif').replace('#include <begin_vertex>', 'vec3 fp; float fs, fg; go(fp, fs, fg); vec3 transformed = fp + position * fs;'); }; return M; };
   const mesh = new THREE.Mesh(g, patch(new THREE.MeshLambertMaterial({vertexColors: true}))); mesh.customDepthMaterial = patch(new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking})); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
-  return {mesh, uni, px, count, end: cut ? .7 + phases.length * PH + 3.6 : .2 + r.floors * per + 2.4};
+  return {mesh, uni, px, count, gone, come, end};
 }
-function start(phases, cnt, g) { anim = {phases, cnt, g, cut: st.anim === 'cut', end: g.end, t: calm.matches ? 1e3 : 0, last: 0, said: -2}; draw(); }
+function start(phases, cnt, g) { const still = g.old && !g.gone && !g.come; anim = {phases, cnt, g, cut: st.anim === 'cut', end: g.end, t: calm.matches || still ? 1e3 : 0, last: 0, said: -2}; draw(); }
 function step(A) {
-  const {g, t} = A; g.uni.uT.value = t;
-  const p = A.cut ? t < .7 ? -1 : Math.min(A.phases.length, Math.floor((t - .7) / PH)) : t < A.end - 1 ? -1 : A.phases.length;
-  if (p !== A.said) { A.said = p; const k = A.phases[p]; $('say').textContent = p < 0 ? A.cut ? '敷地いっぱいの箱から' : '下の階から積む' : k ? `${RULE[k][0]}で ${fmt(A.cnt[k] * g.u * g.u)}㎡ 落ちる` : `${g.r.floors}階建て${A.cut ? 'が残る' : 'で止まる'}`; }
+  const {g, t} = A, ca = g.u * g.u, done = t >= A.end; g.uni.uT.value = t;
+  const p = done ? 99 : g.old ? -1 : A.cut ? t < .45 ? -1 : Math.min(A.phases.length - 1, Math.floor((t - .45) / PH)) : -1;
+  if (p !== A.said) { A.said = p; const k = A.phases[p], name = g.r === out.slant ? '斜線制限' : '天空率';
+    $('say').textContent = p === 99 ? `${name}で ${g.r.floors}階建て` : g.old ? `${g.shift ? name + 'の形へ　' : ''}${[g.gone && `${fmt(g.gone * ca)}㎡ 消えて`, g.come && `${fmt(g.come * ca)}㎡ 積む`].filter(Boolean).join('、').replace(/消えて$/, '消える')}` : k ? `${RULE[k][0]}で ${fmt(A.cnt[k] * ca)}㎡ 消える` : A.cut ? '敷地いっぱいの箱から' : '下の階から積む'; }
 }
 function tick(now) {
   frame = 0;
-  if (anim) { const d = anim.last ? Math.min(.05, (now - anim.last) / 1000) : 0; anim.last = now; anim.t += d; step(anim); if (anim.t >= anim.end) anim = null; else draw(); }
+  if (anim) { const d = anim.last ? Math.min(.05, (now - anim.last) / 1000) : 0; anim.last = now; anim.t += d; step(anim); if (anim.t >= anim.end + (anim.next ? .35 : 0)) { const next = anim.next; anim = null; if (next) next(); } else draw(); }
   ren.render(scene, cam);
 }
 
 // ---------- 数値 ----------
 function panels(r, cnt, phases, N) {
   const S = out.S, ca = S.u * S.u, pc = v => fmt(v / S.A * 100) + '%';
-  $('gfa').textContent = fmt(r.gfa); $('sum').textContent = `容積率 ${pc(r.gfa)}（上限 ${fmt(S.far)}%）　${r.floors}階・${fmt(r.floors * st.fh, 1)}m　建蔽率 ${pc(r.foot)}`;
+  $('gfa').textContent = fmt(r.gfa); $('gu').textContent = '㎡'; $('sum').textContent = `容積率 ${pc(r.gfa)}（上限 ${fmt(S.far)}%）　${r.floors}階・${fmt(r.floors * st.fh, 1)}m　建蔽率 ${pc(r.foot)}`;
   const a = out.slant, b = out.sky, card = (t, q, w) => `<div class="${w ? 'win' : ''}"><p>${t}</p><b>${q ? pc(q.gfa) : 'なし'}</b><span>${q ? `${fmt(q.gfa)}㎡・${q.floors}階・${fmt(q.floors * st.fh, 1)}m` : '建てられません'}</span></div>`;
   const ga = a ? a.gfa : 0, gb = b ? b.gfa : 0, tie = Math.abs(ga - gb) < S.A * .02;
   $('pair').innerHTML = card('斜線制限で建てる', a, ga > gb && !tie) + card('天空率で建てる', b, gb > ga && !tie);
-  $('verdict').textContent = tie ? `どちらでも延床はほぼ同じです。${S.A * S.far / 100 - Math.max(ga, gb) < S.A * .05 ? '容積率を使い切れているので、違いは建物の形に出ます。' : ''}` : gb > ga ? `天空率を使うと、延床が ${fmt(gb - ga)}㎡ 増えます。` : `この敷地では斜線制限のまま建てる方が ${fmt(ga - gb)}㎡ 有利です。`;
+  $('verdict').textContent = tie ? `どちらでも延床はほぼ同じです。${S.A * S.far / 100 - Math.max(ga, gb) < S.A * .05 ? '容積率を使い切れているので、違いは建物の形に出ます。' : ''}` : gb > ga ? `天空率を使うと、延床が ${fmt(gb - ga)}㎡ 増えます。` : `ここで探した形の中では、斜線制限の方が ${fmt(ga - gb)}㎡ 大きくなりました。天空率でも形を工夫すれば、同じかそれ以上を狙える場合があります。`;
   const max = Math.max(1, ...phases.map(k => cnt[k]));
   $('cut').innerHTML = phases.map(k => `<div><span>${RULE[k][0]}</span><i style="width:${Math.max(.5, cnt[k] / max * 100)}%;background:${RULE[k][1]}"></i><b>${fmt(cnt[k] * ca)}㎡</b></div>`).join('') + `<p class="note" style="margin-top:8px">敷地いっぱいに${N}階まで積んだ箱を、上の行から順にふるい落とした床面積です。残った箱の色は、そこから上を止めた規定を表します。</p>`;
   const fl = []; for (let f = r.floors; f > 0; f--) { let n = 0; r.H.forEach(v => { if (v >= f) n++; }); fl.push([f, n * ca]); } const fm = Math.max(...fl.map(q => q[1]));
@@ -345,16 +363,67 @@ function panels(r, cnt, phases, N) {
   if (r.shade && r.shade.length) [0, 1].forEach(l => { const q = r.shade.filter(p => p.line === l).sort((p, q) => q.hours - p.hours)[0]; if (q) s.push(`${l ? 10 : 5}mラインの日影は最長 ${fmt(q.hours, 1)}時間（制限 ${q.lim}時間）。`); });
   if (r.noShade) s.push('日影規制の対象にならない高さに抑えた方が大きく建ちます。');
   $('tight').textContent = s.join('');
+  const ck = checks(); $('chk').innerHTML = ck.map(c => `<div class="${c.ok ? '' : 'ng'}"><span>${c.name}</span><span>${c.text}</span><b>${c.ok ? '通過' : '不一致'}</b></div>`).join('');
 }
+
+// ---------- 画面の切り替え ----------
+const checks = () => out && out.check && out.check[st.mode] || [];
+let last = null, ptr = null;
+const store = createStore(V, () => localStorage), vw = createViews({store, shelf: k => shelf(k), V, map, fmt, RULE, st: () => st, out: () => out, last: () => last, input, worker, check: checks, apply: o => { push(); Object.assign(st, o); change(); }});
+function view1(v, quiet) {
+  st.view = v; vw.setCur(v); $('desk').dataset.view = v; document.querySelectorAll('#views [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); if (okGL) ren.domElement.hidden = v !== 'box'; $('flat').hidden = v === 'box' || v === 'cards'; $('cards').hidden = v !== 'cards'; anim = null; $('say').textContent = '';
+  if (v === 'cards') shelf(); vw.fit(); if (!quiet) { save(); show(); }
+}
+$('views').onclick = ev => { const v = ev.target.dataset.v; if (v) view1(v); };
+$('hide').onclick = () => { const on = document.querySelector('main').classList.toggle('solo'); $('hide').setAttribute('aria-pressed', on); $('hide').textContent = on ? '入力を出す' : '画面を広く'; };
+let wantSave = false; // 計算中に押されたら、終わってから残す（古い結果と新しい条件を組にしない）
+$('save').onclick = () => { if (busy) { wantSave = true; $('say').textContent = '計算が終わりしだい保存します'; } else vw.receipt.open(); }; $('slipSave').onclick = () => vw.receipt.file(); $('slipImg').onclick = () => vw.receipt.image(); $('slipX').onclick = () => { $('slip').hidden = true; $('save').focus(); };
+$('slipName').onchange = ev => { if (vw.receipt.item && vw.receipt.item.id) { store.rename(vw.receipt.item.id, ev.target.value.trim()); shelf(); } };
+$('mini').onclick = () => view1('cut'); $('eye').oninput = ev => vw.VIEW.sky.sel(+ev.target.value); $('eyeW').onclick = () => vw.VIEW.sky.sel(vw.VIEW.sky.worst());
+$('sunp').onclick = () => { const s = vw.VIEW.shade; s.play = !s.play; if (s.play && st.hour >= 15.9) st.hour = 8; s.btn(); vw.go(); }; $('hour2').oninput = ev => { vw.VIEW.shade.play = false; vw.VIEW.shade.btn(); st.hour = +ev.target.value; $('hour').value = st.hour; vw.go(); };
+for (const d of ['y', 'x']) $('cut' + d.toUpperCase() + 'dir').onclick = () => { st.cutDir = d; sync(); save(); if (out && out[st.mode]) { vw.VIEW.cut.prep(); vw.go(); vw.drawMini(); } };
+$('cutx').oninput = ev => { st[st.cutDir === 'x' ? 'cutY' : 'cut'] = +ev.target.value; vw.go(); vw.drawMini(); }; $('turn').oninput = () => { if (out) { vw.VIEW.city.make(); vw.go(); } }; $('town').oninput = ev => { $('townO').textContent = +ev.target.value ? ev.target.value + '階' : 'なし'; if (out) { vw.VIEW.city.make(); vw.go(); } }; $('order').onchange = () => vw.VIEW.cards.sort();
+for (const [e, on] of [['pointermove', 1], ['pointerdown', 2], ['pointerleave', 0]]) $('flat').addEventListener(e, ev => { const b = $('flat').getBoundingClientRect(); vw.setMouse(on ? [ev.clientX - b.left, ev.clientY - b.top] : null); if (on === 2 && out && vw.VIEW[st.view].tap) vw.VIEW[st.view].tap(); });
+// ---------- 直近のデータ：アイコンを押すと、その敷地と条件に戻る ----------
+function load(q) { shown = null; push(); const v = 'box'; st = {...copy(DEF), ...copy(q.st), view: v, quest: q.st.quest || ''}; sel = 0; selV = -1; $('slip').hidden = true; if (st.geo) map.open().then(() => { sync(); if (out) show(); }); fit(); view1(v, true); change(); $('stage').scrollIntoView({block: 'nearest'}); }
+let lost = null;
+function shelf(fresh) {
+  const a = store.list(), day = t => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}` : `${d.getMonth() + 1}月${d.getDate()}日`; };
+  for (const [box, max] of [['recent1', 12], ['recent2', 6], ['kept', 1e3]]) { const el = $(box); el.textContent = ''; a.slice(0, max).forEach(q => { const w = document.createElement('div'), b = document.createElement('button'), i = document.createElement('img'), t = document.createElement('b'), s = document.createElement('span'), k = store.id(q); w.className = 'item' + (k === fresh ? ' new' : ''); i.alt = ''; if (/^data:image\/png;base64,/.test(q.img || '')) i.src = q.img; t.textContent = q.name || q.t || '名前なし'; s.textContent = q.name && q.t ? q.t : `${V.ZONES[q.st.zone].name}　${day(q.at)}`; b.append(i, t, s); b.setAttribute('aria-label', `${t.textContent} ${s.textContent} を読み込む`); b.onclick = () => { store.touch(k); load(q); shelf(); $('recentO').textContent = `「${t.textContent}」を読み込みました`; }; w.append(b);
+    if (box === 'kept') { const x = document.createElement('button'); x.className = 'del'; x.textContent = '消す'; x.setAttribute('aria-label', `${t.textContent} を消す`); x.onclick = () => { lost = store.remove(k); shelf(); if (lost) $('back').focus(); }; w.append(x); } el.append(w); }); }
+  $('keptH').hidden = !a.length; $('recent').classList.toggle('none', !a.length); $('backP').hidden = !lost; if (lost) $('backT').textContent = `「${lost.name || lost.t}」を消しました`;
+}
+$('back').onclick = () => { if (lost && store.restore(lost)) lost = null; shelf(); };
+for (const i of ['open1', 'open2']) $(i).onclick = () => $('file').click();
+async function take(f) { const say = t => { $('recentO').textContent = t; if (!$('slip').hidden) $('slipO').textContent = t; }; if (!f) return; if (f.size > 2e6) return say('ファイルが大きすぎます'); try { const q = store.parse(await f.text()); load(q); fromFile = q; say(`「${q.name || f.name}」を読み込みました`); } catch (e) { say(`読み込めません。${e.message}`); } }
+let fromFile = null; // 計算が終わったらアイコンを作って棚に加える
+$('file').onchange = ev => { take(ev.target.files[0]); ev.target.value = ''; };
+const desk = $('desk'); desk.addEventListener('dragover', ev => ev.preventDefault()); desk.addEventListener('drop', ev => { ev.preventDefault(); take(ev.dataTransfer.files[0]); });
+function shelve() { const r = out[st.mode], q = fromFile; if (!q || !r) return; fromFile = null; store.put({st: q.st, name: q.name, at: q.at, used: Date.now(), img: vw.receipt.icon(out, st), t: `${r.floors}階　${fmt(r.gfa)}㎡`}); shelf(); }
+
+// ---------- お題 ----------
+const won = new Set();
+function quest() {
+  const p = PROJECTS.find(q => q.id === st.quest); $('qs').hidden = !!p; $('quest').hidden = !p; $('goal').textContent = '';
+  if (!p) { $('qs').innerHTML = PROJECTS.map(q => `<button data-q="${q.id}"><b>${q.name}</b><small>${q.rule}</small><i>${won.has(q.id) ? '達成' : ''}</i></button>`).join(''); return; }
+  const s = out && !busy ? projectScore(p, st, out, V) : {ok: false, goals: p.goals.map(g => ({t: g.t, ok: false, left: ''}))}; if (s.ok) won.add(p.id); const left = s.goals.filter(g => !g.ok), n = PROJECTS.indexOf(p), open = $('quest').querySelector('details[open]');
+  $('goal').textContent = busy ? 'お題：計算しています' : s.ok ? `お題「${p.name}」達成` : `お題：${left[0].t}${left[0].left ? `（${left[0].left}）` : ''}`;
+  $('quest').innerHTML = `<p class="note">${p.rule}</p><h3>${p.name}</h3><p>${p.brief}</p><ul>${s.goals.map(g => `<li class="${g.ok ? 'ok' : ''}"><span>${g.ok ? '✓' : '・'}</span><span>${g.t}</span><span>${g.left}</span></li>`).join('')}</ul>${s.ok ? '<p class="won">達成。この形で成り立ちます</p>' : `<details${open ? ' open' : ''}><summary>ヒント</summary><p>${p.hint}</p></details>`}<div class="row"><button data-a="see">「${vw.NAMES[p.see]}」で見る</button><button data-a="again">最初から</button>${n < PROJECTS.length - 1 ? '<button data-a="next">次のお題</button>' : ''}<button data-a="end">お題をやめる</button></div>`;
+}
+function begin(p) { shown = null; push(); const v = st.view === 'cards' ? 'box' : st.view; st = {...projectState(p, DEF), quest: p.id, view: v}; sel = 0; selV = -1; if (st.geo) map.open().then(() => { sync(); if (out) show(); }); fit(); change(); if (v !== st.view || $('cards').hidden === false) view1(v, true); $('play6').scrollIntoView({block: 'nearest'}); }
+$('qs').onclick = ev => { const b = ev.target.closest('button'); if (b) begin(PROJECTS.find(p => p.id === b.dataset.q)); };
+$('quest').onclick = ev => { const a = ev.target.dataset.a, n = PROJECTS.findIndex(p => p.id === st.quest); if (a === 'see') view1(PROJECTS[n].see); if (a === 'again') begin(PROJECTS[n]); if (a === 'next') begin(PROJECTS[n + 1]); if (a === 'end') { st.quest = ''; save(); quest(); } };
+// 困ったときに渡せる、条件と結果の写し。場所は含めない
+$('copy').onclick = async () => { const {geo, ...s} = st, r = out && out[st.mode], t = JSON.stringify({st: s, 結果: r && {延床: r.gfa, 階: r.floors, 容積率: +(r.gfa / out.S.A * 100).toFixed(1)}, 検算: checks().map(c => `${c.name} ${c.ok ? '通過' : '不一致'} ${c.text}`)}); try { await navigator.clipboard.writeText(t); $('copyO').textContent = '写しました。気になる点と一緒に貼ってください'; } catch (e) { $('copyO').textContent = ''; prompt('この文字を写してください', t); } };
 
 // ---------- 起動 ----------
 function boot(d) {
   let s = d && d.st; if (!s) try { s = JSON.parse(localStorage.getItem('volume1')); } catch (e) {}
   if (s && Array.isArray(s.pts) && s.edges && s.pts.length === s.edges.length && V.ZONES[s.zone]) st = {...DEF, ...s};
   if (st.geo) map.open().then(on => { if (!on && !map.sample) st.geo = null; sync(); });
-  sync(); resize(); run(); light();
+  if (!vw.NAMES[st.view]) st.view = 'box'; view1(st.view, true); quest(); shelf(); sync(); resize(); run(); light();
 }
-const ro = new ResizeObserver(() => { resize(); if (view) drawPlan(); }); ro.observe($('stage')); ro.observe(wrap);
+const ro = new ResizeObserver(() => { resize(); if (view) drawPlan(); if (vw) { vw.fit(); vw.drawMini(); if (out && out[st.mode] && st.view !== 'box' && st.view !== 'cards') { vw.VIEW[st.view].prep(); vw.go(); } } }); ro.observe($('stage')); ro.observe(wrap);
 const theme = () => { pal = null; drawPlan(); if (out) show(); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); const mo = new MutationObserver(theme); mo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({st}));

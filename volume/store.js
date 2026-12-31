@@ -1,0 +1,24 @@
+// 保存データ。敷地と条件をまるごと残し、読み込むと同じ状態から続けられる。絵はデータを見分けるアイコン
+const STORE_KEY = 'volume-kept', FILE_APP = 'poroporo-volume';
+function createStore(V, storage) {
+  const read = () => { try { const a = JSON.parse(storage().getItem(STORE_KEY)); return Array.isArray(a) ? a.filter(q => q && valid(q.st)) : []; } catch (e) { return []; } };
+  const write = a => { try { storage().setItem(STORE_KEY, JSON.stringify(a)); return true; } catch (e) { return false; } };
+  const num = v => typeof v === 'number' && isFinite(v), when = q => q.used || q.at || 0;
+  // 読み込んでよい形か。壊れたファイルや別のファイルはここで断る
+  function valid(s) { return !!s && Array.isArray(s.pts) && s.pts.length >= 3 && s.pts.length <= 200 && s.pts.every(p => Array.isArray(p) && num(p[0]) && num(p[1])) && Array.isArray(s.edges) && s.edges.length === s.pts.length && s.edges.every(e => e && num(+e.w)) && !!V.ZONES[s.zone] && ['far', 'bcr', 'fh'].every(k => num(s[k]) && s[k] > 0) && ['slant', 'sky'].includes(s.mode); }
+  // 見方や時刻は中身ではないので、同じデータかどうかの比較から外す
+  const same = s => { const {view, hour, cut, anim, quest, px, ...r} = s; return JSON.stringify(Object.keys(r).sort().map(k => [k, r[k]])); };
+  const id = q => q.id || String(q.at);
+  return {
+    valid, id, list: () => read().sort((a, b) => when(b) - when(a)),
+    // 同じ条件なら上書き、違えば追加。古いデータを黙って消さない
+    put(q) { const a = read(), k = same(q.st), i = a.findIndex(z => same(z.st) === k), n = {...(i >= 0 ? a[i] : {}), ...q}; n.id = i >= 0 ? id(a[i]) : `${q.at}-${a.length}`; if (i >= 0 && a[i].name && !q.name) n.name = a[i].name; if (i >= 0) a[i] = n; else a.push(n); return write(a) ? {item: n, again: i >= 0} : null; },
+    touch(k) { const a = read(), q = a.find(z => id(z) === k); if (q) { q.used = Date.now(); write(a); } },
+    rename(k, name) { const a = read(), q = a.find(z => id(z) === k); if (q) { q.name = name.slice(0, 40); return write(a); } return false; },
+    remove(k) { const a = read(), q = a.find(z => id(z) === k); if (!q) return null; return write(a.filter(z => z !== q)) ? q : null; },
+    restore(q) { const a = read(); a.push(q); return write(a); },
+    file: q => JSON.stringify({app: FILE_APP, v: 1, name: q.name || '', at: q.at, st: q.st, 結果: q.r || null}, null, 1),
+    parse(t) { let d; try { d = JSON.parse(t); } catch (e) { throw new Error('データの形ではありません'); } if (!d || d.app !== FILE_APP) throw new Error('このツールのデータではありません'); if (d.v > 1) throw new Error('新しい版のデータなので読めません'); if (!valid(d.st)) throw new Error('敷地か条件が欠けています'); return {name: String(d.name || '').slice(0, 40), at: num(d.at) ? d.at : Date.now(), st: d.st}; }
+  };
+}
+if (typeof module !== 'undefined') module.exports = createStore;

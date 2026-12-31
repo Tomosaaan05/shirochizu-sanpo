@@ -37,7 +37,7 @@ function createMap(onLoad) {
   };
   function prepare(d) {
     const path = (n) => { const q = new Path2D(); for (const r of d[n]) { r.p.forEach((p, i) => i ? q.lineTo(p[0], p[1]) : q.moveTo(p[0], p[1])); if (r.c) q.closePath(); } return q; };
-    return {bld: path('BldA'), road: path('RdEdg'), rail: path('RailCL'), water: path('WA'), anno: d.Anno, edges: d.RdEdg};
+    return {bld: path('BldA'), road: path('RdEdg'), rail: path('RailCL'), water: path('WA'), anno: d.Anno, edges: d.RdEdg, polys: d.BldA};
   }
   async function zcat(b) { const u = new Uint8Array(b); return u[0] === 31 && u[1] === 139 ? new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : u; }
   function getVec(x, y) {
@@ -98,6 +98,13 @@ function createMap(onLoad) {
           const d = (p[0] * dy - p[1] * dx) / det, s = (p[0] * out[1] - p[1] * out[0]) / det; if (s >= 0 && s <= 1 && d > 2.5 && d < 60) best = Math.min(best, d); } }
       if (best < 60) hits.push(best); }
     if (hits.length < 3) return null; hits.sort((p, q) => p - q); return Math.max(4, Math.round(hits[hits.length >> 1] * 10) / 10);
+  };
+  // 原点から半径 r の範囲の建物の外形を、平面座標 [m] の多角形で返す（影と街の画面用）
+  M.buildings = function (g, x, y, r) {
+    if (!g || (!M.online && !M.sample)) return []; const f = frame(g), S = W / 65536, o = [], X0 = (f.x0 + (x - r) / f.sx + W / 2) / S, X1 = (f.x0 + (x + r) / f.sx + W / 2) / S, Y0 = (W / 2 - f.y0 - (y + r) / f.sy) / S, Y1 = (W / 2 - f.y0 - (y - r) / f.sy) / S;
+    for (let ty = Math.floor(Y0); ty <= Math.floor(Y1); ty++) for (let tx = Math.floor(X0); tx <= Math.floor(X1); tx++) { const q = getVec(tx, ty); if (!q) continue; const ox = tx * S - W / 2 - f.x0, oy = W / 2 - ty * S - f.y0, U = S / 4096;
+      for (const b of q.polys) { const a = b.p[0], ax = (ox + a[0] * U) * f.sx, ay = (oy - a[1] * U) * f.sy; if (Math.hypot(ax - x, ay - y) < r) o.push(b.p.map(p => [(ox + p[0] * U) * f.sx, (oy - p[1] * U) * f.sy])); } }
+    return o;
   };
   // 辺の中ほどから、いちばん近い道路縁までの距離
   M.nearEdge = function (g, a, b) {
