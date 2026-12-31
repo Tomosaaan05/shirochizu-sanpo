@@ -180,7 +180,7 @@ $('px').onchange = ev => { st.px = ev.target.value; save(); show(); };
 $('north').oninput = ev => { st.north = +ev.target.value; drawPlan(); $('northO').textContent = st.north + '°'; };
 $('north').onpointerdown = push; $('north').onchange = () => change();
 $('hour').oninput = ev => { st.hour = +ev.target.value; $('hour2').value = st.hour; light(); save(); vw.go(); };
-const pick = (id, k, v, re) => $(id).onclick = () => { st[k] = v; re ? change() : (sync(), save(), show(k === 'anim')); };
+const pick = (id, k, v, re) => $(id).onclick = () => { st[k] = v; re ? change() : (sync(), save(), show(k === 'anim'), strip()); };
 pick('mSlant', 'mode', 'slant'); pick('mSky', 'mode', 'sky'); pick('aCut', 'anim', 'cut'); pick('aPile', 'anim', 'pile'); pick('sLow', 'shape', 'low', 1); pick('sTall', 'shape', 'tall', 1);
 for (const [i, f] of [['zi', 1.25], ['zo', .8]]) $(i).onclick = () => { zoom = Math.min(5, Math.max(.4, zoom * f)); const h = cam.top / f; if (h < 1) return; cam.top = h; cam.bottom = -h; cam.right = h * asp; cam.left = -h * asp; cam.updateProjectionMatrix(); draw(); };
 $('play').onclick = () => show(true); $('cage').onclick = () => { cage = !cage; sync(); if (cageObj) cageObj.visible = cage; draw(); };
@@ -221,12 +221,22 @@ async function heights() {
   if (!r) { el.textContent = '標高は読み取れませんでした。'; return; } const s = r.h.slice(mid.length), av = s.reduce((p, q) => p + q, 0) / s.length, tp = v => `T.P. ${v < 0 ? '−' : '+'}${fmt(Math.abs(v), 1)}m`, gap = roads.map((i, k) => av - r.h[k]), big = gap.some(v => Math.abs(v) >= 1);
   el.innerHTML = `<b>標高</b> ${roads.map((i, k) => `道路${String.fromCharCode(65 + i)} ${tp(r.h[k])}`).join('　')}　敷地の平均 ${tp(av)}<br>${roads.map((i, k) => `敷地は道路${String.fromCharCode(65 + i)}より ${fmt(Math.abs(gap[k]), 1)}m ${gap[k] < 0 ? '低い' : '高い'}`).join('、')}。国土地理院の${r.mesh}メッシュ標高から読んだ目安です。${big ? '<b>1m以上の高低差があります。</b>' : ''}高低差は斜線・天空率の計算にはまだ入れていません。`;
 }
-function change() { busy = true; clearTimeout(hTimer); hTimer = setTimeout(() => { heights(); zoning(); }, 500); document.body.dataset.busy = 1; rebase(); quest(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
+// 入力中は建物が画面の外にあるので、いつ計算して何が変わったかを下の帯で知らせる
+let from0 = null, seen0 = null;
+function strip(state) {
+  const el = $('strip'), t = $('stripT'), r = out && out[st.mode]; el.classList.toggle('busy', state === 'busy'); if (state === 'busy') { t.innerHTML = '<b>計算しています</b>'; return; } if (state) { t.textContent = state; return; } if (!r) { t.textContent = 'この方法では建てられません'; return; }
+  $('shapeO').textContent = r.gfa >= out.S.A * out.S.far / 100 * .985 ? '同じくらいの延床で建てるなら、どちらの形にするか。押すとすぐ計算します。ほかに入る形がなければ変わりません。' : 'いまは容積率を使い切れず、いちばん入る形がほぼ1つに決まります。どちらを押しても答えはほとんど変わりません。';
+  const a = from0, sg = (v, u) => `${v > 0 ? '+' : '−'}${fmt(Math.abs(v))}${u}`, dg = a ? Math.round(r.gfa) - a.gfa : 0, df = a ? r.floors - a.floors : 0; from0 = null; if (el.hidden) seen0 = null;
+  t.innerHTML = `<b>${fmt(r.gfa)}㎡・${r.floors}階</b><span>${st.mode === 'sky' ? '天空率' : '斜線制限'}　容積率 ${fmt(r.gfa / out.S.A * 100)}%${a ? ` <i>${dg || df ? [dg && sg(dg, '㎡'), df && sg(df, '階')].filter(Boolean).join('・') : '変わりません'}</i>` : ''}</span>`;
+}
+$('stripB').onclick = () => { const a = seen0; $('desk').scrollIntoView({block: 'start'}); if (a && st.view === 'box' && out) { shown = a; seen0 = null; show(); } };
+new IntersectionObserver(q => { $('strip').hidden = q[0].isIntersecting; }, {rootMargin: '-25% 0px 0px 0px'}).observe($('desk'));
+function change() { busy = true; { const r = out && out[st.mode]; if (!from0 && r) from0 = {gfa: Math.round(r.gfa), floors: r.floors}; if (shown && !seen0) seen0 = shown; } strip('busy'); clearTimeout(hTimer); hTimer = setTimeout(() => { heights(); zoning(); }, 500); document.body.dataset.busy = 1; rebase(); quest(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
 const worker = () => { const u = URL.createObjectURL(new Blob([`(${VolumeEngine})(self);const checkVolume=${checkVolume};onmessage=e=>{let r;try{const i=e.data,V=self.Volume;r=V.plain(i);r.check={slant:checkVolume(V,i,r,'slant'),sky:checkVolume(V,i,r,'sky')}}catch(x){r={error:x.message}}postMessage(r)}`], {type: 'text/javascript'})), w = new Worker(u); URL.revokeObjectURL(u); return w; };
 const input = () => ({...copy(st), cell: V.autoCell(Math.abs(V.area(st.pts)))});
 function run() {
   $('err').textContent = ''; const id = ++turn, inp = input(); if (job) { job.terminate(); job = null; }
-  const done = r => { if (id !== turn) return; job = null; busy = false; delete document.body.dataset.busy; if (r.error) fail(r.error); else { out = r; out.inp = inp; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else { show(); shelve(); if (wantSave) { wantSave = false; vw.receipt.open(); } } } };
+  const done = r => { if (id !== turn) return; job = null; busy = false; delete document.body.dataset.busy; if (r.error) fail(r.error); else { out = r; out.inp = inp; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else { show(); strip(); shelve(); if (wantSave) { wantSave = false; vw.receipt.open(); } } } };
   if (!inp.edges.some(e => e.road)) return fail('道路に接する辺を選び、「隣地」を押して「道路」に変えてください');
   const local = () => { try { const r = V.plain(inp); r.check = {slant: checkVolume(V, inp, r, 'slant'), sky: checkVolume(V, inp, r, 'sky')}; done(r); } catch (e) { done({error: e.message}); } };
   try {
@@ -234,7 +244,7 @@ function run() {
     job.onmessage = e => { const w = job; done(e.data); if (w) w.terminate(); }; job.onerror = () => { job = null; if (id === turn) local(); }; job.postMessage(inp);
   } catch (e) { job = null; local(); }
 }
-function fail(t) { busy = false; delete document.body.dataset.busy; out = last = null; quest(); $('chk').textContent = ''; $('err').textContent = t; $('say').textContent = ''; $('gfa').textContent = '–'; $('sum').textContent = t; for (const i of ['pair', 'cut', 'fl', 'verdict', 'tight']) $(i).textContent = ''; clear(); draw(); }
+function fail(t) { busy = false; from0 = seen0 = null; strip(t); delete document.body.dataset.busy; out = last = null; quest(); $('chk').textContent = ''; $('err').textContent = t; $('say').textContent = ''; $('gfa').textContent = '–'; $('sum').textContent = t; for (const i of ['pair', 'cut', 'fl', 'verdict', 'tight']) $(i).textContent = ''; clear(); draw(); }
 
 // ---------- 3D ----------
 let ren, scene, cam, ctl, group, sunL, mesh, cageObj, frame = 0, anim = null, okGL = true;
@@ -283,7 +293,7 @@ function show(again) {
   // 落とし始めの塊：高さは答えより一回り大きく、箱が多すぎない範囲で
   // 高さは斜線制限と天空率で共通にして、切り替えても縮尺が変わらないようにする
   const topF = Math.max(...['slant', 'sky'].map(m => out[m] ? out[m].floors : 0)), N = Math.max(topF, Math.min(88, Math.ceil(topF * 1.12) + 2)), {cnt, phases} = tally(r, N);
-  last = {cnt, phases, N}; panels(r, cnt, phases, N); quest(); vw.drawMini();
+  last = {cnt, phases, N}; panels(r, cnt, phases, N); quest();
   if (st.view !== 'box') { shown = snap(r); aimed = ''; vw.fit(); vw.VIEW[st.view].prep(); vw.go(); return; }
   if (!okGL) return;
   const full = again === true || !shown;
@@ -412,10 +422,10 @@ $('hide').onclick = () => { const on = document.querySelector('main').classList.
 let wantSave = false; // 計算中に押されたら、終わってから残す（古い結果と新しい条件を組にしない）
 $('save').onclick = () => { if (busy) { wantSave = true; $('say').textContent = '計算が終わりしだい保存します'; } else vw.receipt.open(); }; $('slipSave').onclick = () => vw.receipt.file(); $('slipImg').onclick = () => vw.receipt.image(); $('slipX').onclick = () => { $('slip').hidden = true; $('save').focus(); };
 $('slipName').onchange = ev => { if (vw.receipt.item && vw.receipt.item.id) { store.rename(vw.receipt.item.id, ev.target.value.trim()); shelf(); } };
-$('mini').onclick = () => view1('cut'); $('eye').oninput = ev => vw.VIEW.sky.sel(+ev.target.value); $('eyeW').onclick = () => vw.VIEW.sky.sel(vw.VIEW.sky.worst());
+$('eye').oninput = ev => vw.VIEW.sky.sel(+ev.target.value); $('eyeW').onclick = () => vw.VIEW.sky.sel(vw.VIEW.sky.worst());
 $('sunp').onclick = () => { const s = vw.VIEW.shade; s.play = !s.play; if (s.play && st.hour >= 15.9) st.hour = 8; s.btn(); vw.go(); }; $('hour2').oninput = ev => { vw.VIEW.shade.play = false; vw.VIEW.shade.btn(); st.hour = +ev.target.value; $('hour').value = st.hour; vw.go(); };
-for (const d of ['y', 'x']) $('cut' + d.toUpperCase() + 'dir').onclick = () => { st.cutDir = d; sync(); save(); if (out && out[st.mode]) { vw.VIEW.cut.prep(); vw.go(); vw.drawMini(); } };
-$('cutx').oninput = ev => { st[st.cutDir === 'x' ? 'cutY' : 'cut'] = +ev.target.value; vw.go(); vw.drawMini(); }; $('turn').oninput = () => { if (out) { vw.VIEW.city.make(); vw.go(); } }; $('town').oninput = ev => { $('townO').textContent = +ev.target.value ? ev.target.value + '階' : 'なし'; if (out) { vw.VIEW.city.make(); vw.go(); } }; $('order').onchange = () => vw.VIEW.cards.sort();
+for (const d of ['y', 'x']) $('cut' + d.toUpperCase() + 'dir').onclick = () => { st.cutDir = d; sync(); save(); if (out && out[st.mode]) { vw.VIEW.cut.prep(); vw.go(); } };
+$('cutx').oninput = ev => { st[st.cutDir === 'x' ? 'cutY' : 'cut'] = +ev.target.value; vw.go(); }; $('turn').oninput = () => { if (out) { vw.VIEW.city.make(); vw.go(); } }; $('town').oninput = ev => { $('townO').textContent = +ev.target.value ? ev.target.value + '階' : 'なし'; if (out) { vw.VIEW.city.make(); vw.go(); } }; $('order').onchange = () => vw.VIEW.cards.sort();
 for (const [e, on] of [['pointermove', 1], ['pointerdown', 2], ['pointerleave', 0]]) $('flat').addEventListener(e, ev => { const b = $('flat').getBoundingClientRect(); vw.setMouse(on ? [ev.clientX - b.left, ev.clientY - b.top] : null); if (on === 2 && out && vw.VIEW[st.view].tap) vw.VIEW[st.view].tap(); });
 // ---------- 直近のデータ：アイコンを押すと、その敷地と条件に戻る ----------
 function load(q) { shown = null; push(); const v = 'box'; st = {...copy(DEF), ...copy(q.st), view: v, quest: q.st.quest || ''}; sel = 0; selV = -1; $('slip').hidden = true; if (st.geo) map.open().then(() => { sync(); if (out) show(); }); fit(); view1(v, true); change(); $('stage').scrollIntoView({block: 'nearest'}); }
@@ -468,7 +478,7 @@ function boot(d) {
   if (st.geo) map.open().then(on => { if (!on && !map.sample) st.geo = null; sync(); heights(); zoning(); });
   if (!vw.NAMES[st.view]) st.view = 'box'; view1(st.view, true); quest(); shelf(); sync(); resize(); run(); light();
 }
-const ro = new ResizeObserver(() => { resize(); if (view) drawPlan(); if (vw) { vw.fit(); vw.drawMini(); if (out && out[st.mode] && st.view !== 'box' && st.view !== 'cards') { vw.VIEW[st.view].prep(); vw.go(); } } }); ro.observe($('stage')); ro.observe(wrap);
+const ro = new ResizeObserver(() => { resize(); if (view) drawPlan(); if (vw) { vw.fit(); if (out && out[st.mode] && st.view !== 'box' && st.view !== 'cards') { vw.VIEW[st.view].prep(); vw.go(); } } }); ro.observe($('stage')); ro.observe(wrap);
 const theme = () => { pal = null; drawPlan(); if (out) show(); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); const mo = new MutationObserver(theme); mo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({st}));
