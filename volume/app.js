@@ -210,12 +210,12 @@ async function zoning() {
   el.textContent = '用途地域を調べています'; let r; try { r = await map.zoning(st.geo, inner(9)); } catch (e) { if (id === zTurn) el.textContent = '用途地域のデータにつながりませんでした。手で入れてください。'; return; } if (id !== zTurn) return;
   if (!r || r.none) { el.textContent = 'この場所の用途地域は、データの対象外か指定がありません。自治体の都市計画図を見て、手で入れてください。'; return; }
   const l = r.list, m = l[0], z = V.ZONES[m.zone], avg = (k, d) => Math.round(l.reduce((s, q) => s + (q[k] || d(q)) * q.part, 0)), noFar = l.some(q => !q.far);
-  found = {zone: m.zone, far: avg('far', q => V.ZONES[q.zone].far), bcr: avg('bcr', q => V.ZONES[q.zone].bcr)}; const same = found.zone === st.zone && found.far === st.far && found.bcr === st.bcr;
-  const note = [l.length > 1 && '敷地が2つ以上の地域にまたがるので、用途は広い方、容積率と建蔽率は面積の割合で按分した目安です。', noFar && '容積率はデータになく、一般的な値です。', l.some(q => !q.bcr) && '建蔽率はデータになく、一般的な値です。', l.some(q => q.x10) && '容積率の桁が違っていたので、10倍して読みました。'].filter(Boolean).join('');
+  found = {zone: m.zone, far: avg('far', q => V.ZONES[q.zone].far), bcr: avg('bcr', q => V.ZONES[q.zone].bcr)}; const fars = l.map(q => q.far || V.ZONES[q.zone].far), sumUp = l.map((q, i) => `${fars[i]}%×${fmt(q.part * 100)}%`).join('＋'); if (new Set(fars).size > 1) found.mix = [...new Set(fars)].join('%と') + '%'; const same = found.zone === st.zone && found.far === st.far && found.bcr === st.bcr;
+  const note = [l.length > 1 && '敷地が2つ以上の地域にまたがるので、用途は広い方、容積率と建蔽率は面積の割合で按分した目安です。' + (found.mix ? `容積率の上限は ${sumUp}＝約${found.far}%。敷地全体でこの上限を守ります。` : ''), noFar && '容積率はデータになく、一般的な値です。', l.some(q => !q.bcr) && '建蔽率はデータになく、一般的な値です。', l.some(q => q.x10) && '容積率の桁が違っていたので、10倍して読みました。'].filter(Boolean).join('');
   el.textContent = `この場所は ${l.map(q => `${q.name} ${q.far || '–'}%${q.bcr ? `／${q.bcr}%` : ''}${l.length > 1 ? `（${fmt(q.part * 100)}%）` : ''}`).join('、')}。${note}出典は国土交通省 PLATEAU（${r.year}年度）。高度地区・日影規制・地区計画、角地や防火の緩和は入りません。最新の都市計画図で確かめてください。`;
-  if (same) return; if (st.zoneAuto) useZone(); else $('useZone').hidden = false;
+  sumLine(); if (same) return; if (st.zoneAuto) useZone(); else $('useZone').hidden = false;
 }
-function useZone() { if (!found) return; const q = found, z = V.ZONES[q.zone]; if (q.zone !== st.zone) Object.assign(st, {abs: z.abs, shade: z.shade, plane: z.plane, kodo: ''}); Object.assign(st, q, {zoneAuto: 1}); $('useZone').hidden = true; change(); }
+function useZone() { if (!found) return; const q = found, z = V.ZONES[q.zone]; if (q.zone !== st.zone) Object.assign(st, {abs: z.abs, shade: z.shade, plane: z.plane, kodo: ''}); Object.assign(st, {zone: q.zone, far: q.far, bcr: q.bcr, zoneAuto: 1}); $('useZone').hidden = true; change(); }
 // 敷地の中の点（n×n の升目のうち内側）
 function inner(k) { const xs = st.pts.map(p => p[0]), ys = st.pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), g = []; for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const x = x0 + (a + .5) / k * (Math.max(...xs) - x0), y = y0 + (b + .5) / k * (Math.max(...ys) - y0); if (V.inside(st.pts, x, y)) g.push([x, y]); } return g.length ? g : [SH.centre(st.pts)]; }
 // 標高：道路の中心と敷地の平均。地図につながるときだけ
@@ -394,9 +394,12 @@ function tick(now) {
 }
 
 // ---------- 数値 ----------
+// 上限が按分で決まっているときは、元の容積率も並べる（611% のような半端な数字だけだと、外れて見える）
+const mixed = () => found && found.mix && found.far === st.far && out && Math.abs(out.S.far - st.far) < .5 ? found.mix : '';
+function sumLine() { const r = out && out[st.mode]; if (!r || (st.view !== 'box' && st.view)) return; const S = out.S, pc = v => fmt(v / S.A * 100) + '%', m = mixed(); $('sum').textContent = `容積率 ${pc(r.gfa)}（上限 ${fmt(S.far)}%${m ? `＝${m}の按分` : ''}）　${['plate', 'high'].includes(st.op) && r.std ? `${fmt(r.std)}㎡×` : ''}${r.floors}階・${fmt(r.floors * st.fh, 1)}m　建蔽率 ${pc(r.foot)}`; }
 function panels(r, cnt, phases, N) {
   const S = out.S, ca = S.u * S.u, pc = v => fmt(v / S.A * 100) + '%';
-  $('gfa').textContent = fmt(r.gfa); $('gu').textContent = '㎡'; $('sum').textContent = `容積率 ${pc(r.gfa)}（上限 ${fmt(S.far)}%）　${r.floors}階・${fmt(r.floors * st.fh, 1)}m　建蔽率 ${pc(r.foot)}`;
+  $('gfa').textContent = fmt(r.gfa); $('gu').textContent = '㎡'; sumLine();
   const a = out.slant, b = out.sky, card = (t, q, w) => `<div class="${w ? 'win' : ''}"><p>${t}</p><b>${q ? pc(q.gfa) : 'なし'}</b><span>${q ? `${fmt(q.gfa)}㎡・${q.floors}階・${fmt(q.floors * st.fh, 1)}m` : '建てられません'}</span></div>`;
   const ga = a ? a.gfa : 0, gb = b ? b.gfa : 0, tie = Math.abs(ga - gb) < S.A * .02;
   $('pair').innerHTML = card('斜線制限で建てる', a, ga > gb && !tie) + card('天空率で建てる', b, gb > ga && !tie);
@@ -406,7 +409,7 @@ function panels(r, cnt, phases, N) {
   $('cut').innerHTML = phases.map(k => `<div><span>${RULE[k][0]}</span><i style="width:${Math.max(.5, cnt[k] / max * 100)}%;background:${RULE[k][1]}"></i><b>${fmt(cnt[k] * ca)}㎡</b></div>`).join('') + `<p class="note" style="margin-top:8px">敷地いっぱいに${N}階まで積んだ箱を、上の行から順にふるい落とした床面積です。残った箱の色は、そこから上を止めた規定を表します。</p>`;
   const fl = []; for (let f = r.floors; f > 0; f--) { let n = 0; r.H.forEach(v => { if (v >= f) n++; }); fl.push([f, n * ca]); } const fm = Math.max(...fl.map(q => q[1]));
   $('fl').innerHTML = fl.map(([f, v]) => `<div><span>${f}階</span><i style="width:${v / fm * 100}%"></i><b>${fmt(v)}㎡</b></div>`).join('');
-  const s = [`敷地 ${fmt(S.A, 1)}㎡、容積率の上限は ${fmt(S.far)}%${S.farRoad < st.far ? `（前面道路 ${S.W}m で決まる）` : '（指定容積率で決まる）'}、道路斜線の適用距離は ${S.L}m。`];
+  const s = [`敷地 ${fmt(S.A, 1)}㎡、容積率の上限は ${fmt(S.far)}%${S.farRoad < st.far ? `（前面道路 ${S.W}m で決まる）` : mixed() ? `（${mixed()}の地域を面積で按分）` : '（指定容積率で決まる）'}、道路斜線の適用距離は ${S.L}m。`];
   if (r.sky && r.sky.length) { const m = r.sky.slice().sort((p, q) => p.plan - p.conf - q.plan + q.conf)[0]; s.push(`天空率が最も厳しい点は${m.road ? '道路の反対側' : '隣地側'}で、計画 ${fmt(m.plan * 100, 2)}% に対し適合建築物 ${fmt(m.conf * 100, 2)}%。`); }
   if (r.shade && r.shade.length) [0, 1].forEach(l => { const q = r.shade.filter(p => p.line === l).sort((p, q) => q.hours - p.hours)[0]; if (q) s.push(`${l ? 10 : 5}mラインの日影は最長 ${fmt(q.hours, 1)}時間（制限 ${q.lim}時間）。`); });
   if (r.noShade) s.push('日影規制の対象にならない高さに抑えた方が大きく建ちます。');
