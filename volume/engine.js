@@ -258,7 +258,7 @@ function measureShade(S, D, H) {
 }
 
 // 一箱ずつ下の階から積み、どれかの規定に触れる箱は置かない
-const MARGIN = .0004; // 天空率の余裕 0.04%（光線の誤差を含む）
+const MARGIN = .0008; // 天空率の余裕 0.08%（光線の誤差を含む）
 function grow(S, F, cap, K, D, maxGFA, ctr) {
   const n = S.cells.length, H = new Uint8Array(n), why = {}, fh = S.inp.fh, ca = S.u * S.u;
   const sm = K && new Float64Array(K.rays.length), sb = K && new Float64Array(K.pts.length), acc = K && new Float64Array(K.pts.length);
@@ -393,28 +393,99 @@ function best(S, sky, K, D, from) {
   win.shade = D && !win.noShade ? measureShade(S, D, win.H) : null;
   return win;
 }
+// ---------- 形の操作 ----------
+// 平面を長方形の組に絞って探す。上の階は下の階からはみ出さない（張り出しとピロティは扱わない）
+//  plate 同じ階を積む / high 細くして高く / podium 低層＋基準階 / step 途中で一度だけ絞る / jog 出入りを限度まで / twin 二棟に割る
+const OPS = ['plate', 'high', 'podium', 'step', 'jog', 'twin'];
+function form(S, sky, K, D, op = S.inp.op, jog = S.inp.opJ) {
+  const {inp, cells, idx, nx, ny, u} = S, ca = u * u, fh = inp.fh, maxGFA = S.A * S.far / 100, maxN = Math.floor(S.A * inp.bcr / 100 / ca + EPS), plate = Math.max(20, inp.plate || 0);
+  const caps = cells.map((c, k) => !c.free ? 0 : Math.max(0, Math.min(90, Math.floor(Math.min(S.hAbs, c.hNorth, c.hKodo, sky ? K.lid[k] : Math.min(c.hRoad, c.hSide)) / fh + EPS))));
+  const use = cells.map((c, k) => k).filter(k => caps[k] > 0); if (!use.length) return null;
+  const I = use.map(k => cells[k].i), J = use.map(k => cells[k].j), i0 = Math.min(...I), i1 = Math.max(...I) + 1, j0 = Math.min(...J), j1 = Math.max(...J) + 1, W = i1 - i0, H0 = j1 - j0;
+  const q = Math.max(1, Math.round(1 / u), Math.ceil(Math.max(W, H0) / 22)), memo = new Map(), lowLimit = S.z.low ? Math.min(2, Math.floor(7 / fh)) : Math.floor(10 / fh + EPS);
+  // 長方形 [x0,y0,x1,y1) の中の使える升と、それぞれの光線が最初に当たる距離（同じ高さなら手前だけが効く）
+  function box(x0, y0, x1, y1) {
+    const key = x0 + ',' + y0 + ',' + x1 + ',' + y1; if (memo.has(key)) return memo.get(key);
+    const F = []; let cap = 90; for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) { const k = idx[j * nx + i]; if (k >= 0 && caps[k] > 0) { F.push(k); cap = Math.min(cap, caps[k]); } }
+    let b = null; const side = Math.min(x1 - x0, y1 - y0) * u; if (F.length && F.length >= (x1 - x0) * (y1 - y0) * .8) b = {F, n: F.length, cap, x0, y0, x1, y1, slim: Math.floor(6 * Math.min(side, Math.sqrt(F.length * ca)) / fh)}; memo.set(key, b); return b;
+  }
+  const near = (b, M, k0) => { if (!M) return null; const key = k0; if (b[key]) return b[key]; const m = new Float64Array(M.rays.length).fill(INF), at = (i, j) => { if (i < b.x0 || j < b.y0 || i >= b.x1 || j >= b.y1) return false; const k = idx[j * nx + i]; return k >= 0 && caps[k] > 0; };
+    for (const c of b.F) { const z = cells[c]; if (at(z.i - 1, z.j) && at(z.i + 1, z.j) && at(z.i, z.j - 1) && at(z.i, z.j + 1)) continue; const g = M.by[c]; for (let k = 0; k < g.length; k += 2) if (g[k + 1] < m[g[k]]) m[g[k]] = g[k + 1]; } return b[key] = m; };
+  // 塊（長方形と階数の組）が規定を守るか
+  function ok(parts) {
+    if (sky) { const m = new Float64Array(K.rays.length), b = new Float64Array(K.pts.length); for (const [z, f] of parts) { const t = near(z, K, 'sk'), h = f * fh; for (let r = 0; r < m.length; r++) { const v = h / t[r]; if (v > m[r]) m[r] = v; } } for (let r = 0; r < m.length; r++) if (m[r]) b[K.rays[r]] += m[r] * m[r] / (1 + m[r] * m[r]) * K.pts[K.rays[r]].w; if (K.pts.some((p, k) => b[k] > p.conf - MARGIN)) return 'sky'; }
+    if (D && parts.some(p => p[1] > lowLimit)) { const t = new Float64Array(D.pts.length), n = parts.map(([z, f]) => [near(z, D, 'sh'), f * fh]); for (let r = 0; r < D.rays.length; r++) if (n.some(([m, h]) => h > m[r])) t[D.rays[r]] += STEP; if (D.pts.some((p, k) => t[k] > p.lim + EPS)) return 'shade'; }
+    return '';
+  }
+  // make(f) が規定を守る最大の階数
+  const climb = (make, lo, hi) => { if (hi < lo || ok(make(lo))) return 0; while (lo < hi) { const m = (lo + hi + 1) >> 1; ok(make(m)) ? hi = m - 1 : lo = m; } return lo; };
+  const list = []; let win = null;
+  const tall = op === 'high', score = r => op === 'high' ? r.f * 1e6 + r.g : Math.min(r.g, maxGFA * .985) + (tall ? r.f : r.std / 50) * S.A * .0004;
+  const top = () => list.length < 12 ? -1 : list[11].s;
+  const put = r => { r.s = score(r); if (r.s <= top()) return; list.push(r); list.sort((a, b) => b.s - a.s); if (list.length > 12) list.pop(); };
+  const rects = fn => { const w0 = Math.max(1, Math.round(5 / u)); for (let w = W; w >= w0; w -= q) for (let d = H0; d >= w0; d -= q) { if (w * d * ca < plate) continue; const fx = W - w, fy = H0 - d, X = [...new Set([0, fx >> 1, fx])], Y = []; for (let y = 0; y <= fy; y += q) Y.push(y); if (fy % q) Y.push(fy);
+    for (const x of X) for (const y of Y) { const b = box(i0 + x, j0 + y, i0 + x + w, j0 + y + d); if (b && b.n * ca >= plate) fn(b); } } };
+  const most = b => Math.min(b.cap, b.slim), single = b => { if (b.n > maxN) return; const hi = Math.min(most(b), Math.floor(maxGFA / ca / b.n + EPS)); if (hi < 1 || score({g: b.n * ca * hi, f: hi, std: b.n * ca}) <= top()) return; const f = climb(f => [[b, f]], 1, hi); if (f) put({parts: [[b, f]], g: b.n * ca * f, f, std: b.n * ca}); };
+  if (op === 'plate' || op === 'high' || op === 'jog' || op === 'step') rects(single);
+  if (op === 'podium') {
+    // 低層：敷地いっぱい。建蔽率を超えるときは道路側か奥を引いて収める
+    const pods = []; for (const back of [0, 1]) for (const w of [W, W - 2 * q]) for (let d = H0; d > 0; d--) { const x = i0 + ((W - w) >> 1), b = box(x, back ? j0 : j1 - d, x + w, back ? j0 + d : j1); if (b && b.n <= maxN) { pods.push(b); break; } }
+    const P = inp.op && inp.opP > 0 ? [Math.round(inp.opP)] : [1, 2, 3, 4], seen = new Set();
+    for (const p of P) for (const L of pods) { const key = p + ':' + L.x0 + ',' + L.y0 + ',' + L.x1 + ',' + L.y1; if (seen.has(key)) continue; seen.add(key); if (L.cap < p || ok([[L, p]])) continue;
+      rects(b => { if (b.x0 < L.x0 || b.y0 < L.y0 || b.x1 > L.x1 || b.y1 > L.y1 || b.n > L.n * .85) return; const hi = Math.min(most(b), p + Math.floor((maxGFA / ca - L.n * p) / b.n + EPS)), g = f => (L.n * p + b.n * (f - p)) * ca; if (hi <= p || score({g: g(hi), f: hi, std: b.n * ca}) <= top()) return; const f = climb(f => [[L, p], [b, f]], p + 1, hi); if (f) put({parts: [[L, p], [b, f]], g: g(f), f, std: b.n * ca}); }); }
+  }
+  if (op === 'step') {
+    // 下の平面から、道路側・奥・両脇を一度だけ引いて上へ伸ばす
+    const base = []; rects(b => { if (b.n <= maxN) base.push(b); }); base.sort((a, b) => b.n - a.n); const pick = base.filter((b, k) => k % Math.ceil(base.length / 60) === 0), T = [0, q, 2 * q, 3 * q, 5 * q]; list.length = 0;
+    for (const L of pick) for (const y of T) for (const x of T) for (const z of [0, 2 * q]) { if (!x && !y && !z || L.x1 - L.x0 <= 2 * x + 1 || L.y1 - L.y0 <= y + z + 1) continue; const b = box(L.x0 + x, L.y0 + y, L.x1 - x, L.y1 - z); if (!b || b.n * ca < plate) continue;
+      const hl = Math.min(L.cap, most(b) - 1); for (const p of new Set([.35, .55, .75].map(v => Math.max(2, Math.round(hl * v))))) { if (p > hl) continue; const hi = Math.min(most(b), p + Math.floor((maxGFA / ca - L.n * p) / b.n + EPS)), g = f => (L.n * p + b.n * (f - p)) * ca; if (hi <= p || score({g: g(hi), f: hi, std: b.n * ca}) <= top()) continue; const f = climb(f => [[L, p], [b, f]], p + 1, hi); if (f) put({parts: [[L, p], [b, f]], g: g(f), f, std: b.n * ca}); } }
+  }
+  if (op === 'twin') {
+    const G = [...new Set([2, 3, 4, 6].map(v => Math.max(1, Math.round(v / u))))];
+    for (const gap of G) rects(o => { for (const v of [0, 1]) { const len = v ? o.y1 - o.y0 : o.x1 - o.x0, a = (len - gap) >> 1; if (a * u < 5) continue; const A = v ? box(o.x0, o.y0, o.x1, o.y0 + a) : box(o.x0, o.y0, o.x0 + a, o.y1), B = v ? box(o.x0, o.y1 - a, o.x1, o.y1) : box(o.x1 - a, o.y0, o.x1, o.y1); if (!A || !B || Math.min(A.n, B.n) * ca < Math.max(plate, 30) || A.n + B.n > maxN) continue;
+      const n = A.n + B.n, hi = Math.min(most(A), most(B), Math.floor(maxGFA / ca / n + EPS)); if (hi < 1 || score({g: n * ca * hi, f: hi, std: A.n * ca}) <= top()) continue; const f = climb(f => [[A, f], [B, f]], 1, hi); if (f) put({parts: [[A, f], [B, f]], g: n * ca * f, f, std: A.n * ca}); } });
+  }
+  if (!list.length) return null;
+  const build = parts => { const H = new Uint8Array(cells.length); for (const [b, f] of parts) for (const c of b.F) H[c] = Math.max(H[c], f); return H; };
+  const wrap = (r, H) => { let gfa = 0, foot = 0, floors = 0; H.forEach(v => { gfa += v * ca; foot += v ? ca : 0; floors = Math.max(floors, v); }); return {H, gfa, foot, floors, why: {}, std: r.std, plan: r.parts.map(([b, f]) => ({x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, f})), low: D ? floors <= lowLimit : false}; };
+  if (op === 'jog') {
+    // 基準の長方形から外へ出てよいのは限度まで。中心を少し低くして、まわりに足す案も比べる
+    const m = Math.max(1, Math.round((jog > 0 ? jog : 1) / u)), M = K || {rays: [], pts: [], by: cells.map(() => [])};
+    for (const r of list.slice(0, 5)) { const [b, f0] = r.parts[0], F = [...use].filter(k => { const c = cells[k]; return c.i >= b.x0 - m && c.i < b.x1 + m && c.j >= b.y0 - m && c.j < b.y1 + m; });
+      for (const cut of [0, 1, 2, 4]) { const f = f0 - cut; if (f < 1) continue; const H = build([[b, f]]), low = D && f0 <= lowLimit, z = refill(S, {H, F, why: {}, lim: b.slim}, caps.map(v => Math.min(v, b.slim, low ? lowLimit : 90)), M, low ? null : D, maxGFA, maxN), got = {...wrap(r, z.H), why: z.why}; if (!win || got.gfa > win.gfa) { win = got; win.b = b; } } }
+    win.plan[0].f = 0;
+  } else { const r = list[0]; win = wrap(r, build(r.parts)); }
+  const lim = Math.min(...list[0].parts.map(p => p[0].slim)), up = win.H.some(v => v) && op !== 'jog' ? list[0].parts.map(([b, f], k) => k === list[0].parts.length - 1 || op === 'twin' ? [b, f + 1] : [b, f]) : null, full = win.gfa + win.std > maxGFA + EPS, stop = up && !full ? ok(up) : '';
+  win.reason = (k, f) => { const c = cells[k], h = f * fh - 1e-6; if (!c.free) return 'setback'; if (h > S.hAbs) return 'abs'; if ((!sky || K.hold === 'road') && h > c.hRoad) return 'road'; if ((!sky || K.hold === 'side') && h > c.hSide) return 'side'; if (h > c.hNorth) return 'north'; if (h > c.hKodo) return 'kodo';
+    if (win.H[k] < win.floors && op !== 'jog') return 'op'; return win.why[k] || (full ? 'far' : win.floors >= lim ? 'slim' : stop || 'op'); };
+  win.lim = lim; win.noShade = !!D && win.low; win.hold = K ? K.hold : ''; win.sky = K ? measureSky(S, K, win.H) : null; win.shade = D && !win.noShade ? measureShade(S, D, win.H) : null;
+  return win;
+}
 function solve(inp) {
-  const S = setup(inp), K = skySetup(S), D = shadeSetup(S);
+  const S = setup(inp), K = skySetup(S), D = shadeSetup(S), op = OPS.includes(inp.op);
+  if (op) { const slant = form(S, false, null, D); let sky = form(S, true, K, D); if (S.z.n && (!sky || sky.gfa < S.A * S.far / 100 * .985)) for (const hold of ['road', 'side']) { const r = form(S, true, skySetup(S, hold), D); if (r && (!sky || (inp.op === 'high' ? r.floors > sky.floors : r.gfa > sky.gfa + S.A * .02))) sky = r; } return {S, K, D, slant, sky}; }
   const slant = best(S, false, null, D); let sky = best(S, true, K, D, slant);
   // 天空率は道路・隣地を別々に選んで使える（法56条7項）。両方に使っても容積が余るときは、片方だけ斜線のまま残す案も比べる
   const room = r => !r || r.gfa < Math.min(S.A * S.far / 100 * .985, slant ? slant.gfa * 1.15 : 1e9);
   if (S.z.n) for (const hold of ['road', 'side']) if (room(sky)) { const r = best(S, true, skySetup(S, hold), D, slant); if (r && (!sky || r.gfa > sky.gfa + S.A * .02)) sky = r; }
+  // 整った平面を積んだ方が大きくなる敷地もあるので、基準階＋少しの出入り、低層＋基準階とも比べる
+  if (!sky || sky.gfa < S.A * S.far / 100 * .985) for (const kind of ['jog', 'podium']) { const r = form(S, true, K, D, kind, 2); if (r && (!sky || r.gfa > sky.gfa + S.A * .005)) { const why = r.reason; r.reason = (k, f) => { const w = why(k, f); return w === 'op' ? 'sky' : w; }; r.plan = null; r.std = 0; sky = r; } }
   return {S, K, D, slant, sky};
 }
 // 画面へ渡す形（関数を含まない）。why は [升 * 90 + 階-1] に理由の番号
-const WHY = ['setback', 'abs', 'road', 'side', 'north', 'kodo', 'sky', 'shade', 'bcr', 'slim', 'far'];
+const WHY = ['setback', 'abs', 'road', 'side', 'north', 'kodo', 'sky', 'shade', 'bcr', 'slim', 'far', 'op'];
 function plain(inp) {
   const R = solve(inp), S = R.S, n = S.cells.length, o = {S: {}};
   for (const k of ['P', 'N', 'th', 'A', 'W', 'far', 'farRoad', 'L', 'u', 'nx', 'ny', 'ox', 'oy', 'cells', 'idx', 'main']) o.S[k] = S[k];
   o.S.E = S.E.map(e => ({...e}));
   for (const m of ['slant', 'sky']) { const r = R[m]; if (!r) { o[m] = null; continue; }
     const why = new Uint8Array(n * 90); for (let k = 0; k < n; k++) for (let f = r.H[k] + 1; f <= 90; f++) why[k * 90 + f - 1] = WHY.indexOf(r.reason(k, f));
-    o[m] = {H: r.H, gfa: r.gfa, floors: r.floors, foot: r.foot, sky: r.sky, shade: r.shade, noShade: r.noShade, hold: r.hold, why}; }
+    o[m] = {H: r.H, gfa: r.gfa, floors: r.floors, foot: r.foot, sky: r.sky, shade: r.shade, noShade: r.noShade, hold: r.hold, std: r.std || 0, plan: r.plan || null, why}; }
   return o;
 }
 // 升目は敷地の広さから決める
 const autoCell = A => A <= 420 ? .5 : A <= 1800 ? 1 : A <= 7000 ? 2 : A <= 28000 ? 4 : 8;
-const api = {WHY, plain, autoCell, ZONES, solve, setup, sun, area, selfCross, skySetup, shadeSetup, measureSky, measureShade, applyDist, inside, segDist, ray, confRay, skyGroups, skyAt, INF};
+const api = {OPS, WHY, plain, autoCell, ZONES, solve, setup, sun, area, selfCross, skySetup, shadeSetup, measureSky, measureShade, applyDist, inside, segDist, ray, confRay, skyGroups, skyAt, INF};
 if (typeof module !== 'undefined') module.exports = api; else root.Volume = api;
 }
 VolumeEngine(typeof self !== 'undefined' ? self : globalThis);

@@ -2,7 +2,9 @@
 {
 const $ = id => document.getElementById(id), V = window.Volume, fmt = (n, d = 0) => n.toLocaleString('ja-JP', {maximumFractionDigits: d, minimumFractionDigits: d});
 const RULE = {setback: ['壁面の後退', '#b4b4b4'], abs: ['絶対高さ', '#f0008c'], road: ['道路斜線', '#f00000'], side: ['隣地斜線', '#1a2fe0'], north: ['北側斜線', '#ffe000'], kodo: ['高度地区', '#ff8a00'],
-  sky: ['天空率', '#00aeef'], shade: ['日影規制', '#7a1fd6'], bcr: ['建蔽率', '#9be000'], slim: ['塔状比 6', '#7d7d7d'], far: ['容積率', '#009a00']};
+  sky: ['天空率', '#00aeef'], shade: ['日影規制', '#7a1fd6'], bcr: ['建蔽率', '#9be000'], slim: ['塔状比 6', '#7d7d7d'], far: ['容積率', '#009a00'], op: ['形の操作', '#c8b48c']};
+// 形の操作：名前と、何をして何が得られるか
+const OPS = {'': ['自由に積む', '規定に触れない所まで、箱を一つずつ積みます。いちばん入りますが、階ごとに形が変わります。'], plate: ['基準階を積む', '全部の階を同じ平面にします。オフィスや住宅の基準階向きです。'], podium: ['低層＋基準階', '足元を敷地いっぱいに広げ、上に基準階を積みます。店やロビーを下に置く形です。'], high: ['細くして高く', '平面を絞って空を空け、階数をいちばん伸ばします。'], step: ['途中で一度絞る', '上の方だけ道路や隣から引いて、もう少し上へ伸ばします。'], jog: ['出入りを限度まで', '基準階のまわりに、決めた幅まで床の出っぱりと引っ込みを許します。'], twin: ['二棟に割る', '間を空けて二棟にし、隙間から空を見せます。']};
 const R = (w, r = 0) => ({road: r ? 1 : 0, w: w || 6});
 const SITES = {
   std: {pts: [[0, 0], [14, 0], [14, 14], [0, 14]], edges: [R(11, 1), R(), R(), R()]},
@@ -12,9 +14,9 @@ const SITES = {
   wide: {pts: [[0, 0], [36, 0], [36, 28], [0, 28]], edges: [R(12, 1), R(), R(), R()]}
 };
 const copy = o => JSON.parse(JSON.stringify(o));
-const DEF = {...copy(SITES.std), north: 15, zone: 'shogyo', far: 700, bcr: 80, abs: 0, kodo: '', shade: '', plane: 4, lat: 35.7, geo: null, px: 'auto', fh: 3.5, sbRoad: 0, sbSide: .5, plate: 60, shape: 'low', mode: 'sky', anim: 'cut', hour: 12, view: 'box', cut: null, cutY: null, cutDir: 'y', quest: ''};
+const DEF = {...copy(SITES.std), north: 15, zone: 'shogyo', far: 700, bcr: 80, abs: 0, kodo: '', shade: '', plane: 4, lat: 35.7, geo: null, px: 'auto', fh: 3.5, sbRoad: 0, sbSide: .5, plate: 60, shape: 'low', op: '', opP: 0, opJ: 1, mode: 'sky', anim: 'cut', hour: 12, view: 'box', cut: null, cutY: null, cutDir: 'y', quest: ''};
 let st = copy(DEF), sel = 0, selV = -1, undo = [], out = null, cage = false;
-const NUM = {far: [50, 1300], bcr: [30, 100], abs: [0, 200], sbRoad: [0, 20], sbSide: [0, 20], fh: [2.5, 6], plate: [20, 1000], lat: [24, 46]};
+const NUM = {far: [50, 1300], bcr: [30, 100], abs: [0, 200], sbRoad: [0, 20], sbSide: [0, 20], fh: [2.5, 6], plate: [20, 1000], lat: [24, 46], opJ: [.5, 6]};
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---------- 敷地図 ----------
@@ -170,6 +172,8 @@ $('undo').onclick = () => { if (draft && draft.length) { draft.pop(); return dra
 $('preset').onchange = ev => { if (!ev.target.value) return; push(); const s = copy(SITES[ev.target.value]), c = SH.centre(s.pts); if (st.geo) s.pts = s.pts.map(p => [p[0] - c[0] + view.x, p[1] - c[1] + view.y]); Object.assign(st, s); sel = 0; selV = -1; ev.target.value = ''; if (!st.geo || view.k < 6) fit(); change(); };
 
 // ---------- 入力 ----------
+$('op').innerHTML = Object.entries(OPS).map(([k, z]) => `<option value="${k}">${z[0]}</option>`).join('');
+$('op').onchange = ev => { push(); st.op = ev.target.value; change(); }; $('opP').onchange = ev => { push(); st.opP = +ev.target.value; change(); };
 $('zone').innerHTML = Object.entries(V.ZONES).map(([k, z]) => `<option value="${k}">${z.name}</option>`).join('');
 $('zone').onchange = ev => { push(); const z = V.ZONES[ev.target.value]; Object.assign(st, {zoneAuto: 0, zone: ev.target.value, far: z.far, bcr: z.bcr, abs: z.abs, shade: z.shade, plane: z.plane, kodo: ''}); change(); };
 $('useZone').onclick = () => { push(); useZone(); };
@@ -185,13 +189,14 @@ pick('mSlant', 'mode', 'slant'); pick('mSky', 'mode', 'sky'); pick('aCut', 'anim
 for (const [i, f] of [['zi', 1.25], ['zo', .8]]) $(i).onclick = () => { zoom = Math.min(5, Math.max(.4, zoom * f)); const h = cam.top / f; if (h < 1) return; cam.top = h; cam.bottom = -h; cam.right = h * asp; cam.left = -h * asp; cam.updateProjectionMatrix(); draw(); };
 $('play').onclick = () => show(true); $('cage').onclick = () => { cage = !cage; sync(); if (cageObj) cageObj.visible = cage; draw(); };
 function sync() {
-  for (const k of [...Object.keys(NUM), 'zone', 'kodo', 'shade', 'plane', 'px', 'north', 'hour']) $(k).value = st[k];
+  for (const k of [...Object.keys(NUM), 'zone', 'kodo', 'shade', 'plane', 'px', 'op', 'opP', 'north', 'hour']) $(k).value = st[k];
   $('northO').textContent = st.north + '°';
   for (const [i, k, v] of [['mSlant', 'mode', 'slant'], ['mSky', 'mode', 'sky'], ['aCut', 'anim', 'cut'], ['aPile', 'anim', 'pile'], ['sLow', 'shape', 'low'], ['sTall', 'shape', 'tall'], ['cutYdir', 'cutDir', 'y'], ['cutXdir', 'cutDir', 'x']]) $(i).setAttribute('aria-pressed', st[k] === v);
   $('cage').setAttribute('aria-pressed', cage); $('undo').disabled = !undo.length; $('delV').disabled = selV < 0 || st.pts.length < 4;
   const g = !!st.geo; $('north').disabled = $('lat').disabled = g; $('northO').textContent = g ? '地図に合わせています' : st.north + '°'; site.classList.toggle('geo', g); $('desk').classList.toggle('geo', g); $('off').hidden = $('here').hidden = $('toRoad').hidden = !g;
   $('est').textContent = st.edges.some(e => e.road && e.est) ? '道路の幅員は地図の道路縁から測った目安です。実際の幅員は自治体の道路台帳で確かめてください。' : '';
   if (draft && draft.length) $('undo').disabled = false;
+  $('opN').textContent = OPS[st.op][1]; $('opPw').hidden = st.op !== 'podium'; $('opJw').hidden = st.op !== 'jog'; $('shapeW').hidden = $('shapeO').hidden = !!st.op;
   drawPlan(); dims();
 }
 const save = () => { try { localStorage.setItem('volume1', JSON.stringify(st)); } catch (e) {} };
@@ -227,7 +232,7 @@ function strip(state) {
   const el = $('strip'), t = $('stripT'), r = out && out[st.mode]; el.classList.toggle('busy', state === 'busy'); if (state === 'busy') { t.innerHTML = '<b>計算しています</b>'; return; } if (state) { t.textContent = state; return; } if (!r) { t.textContent = 'この方法では建てられません'; return; }
   $('shapeO').textContent = r.gfa >= out.S.A * out.S.far / 100 * .985 ? '同じくらいの延床で建てるなら、どちらの形にするか。押すとすぐ計算します。ほかに入る形がなければ変わりません。' : 'いまは容積率を使い切れず、いちばん入る形がほぼ1つに決まります。どちらを押しても答えはほとんど変わりません。';
   const a = from0, sg = (v, u) => `${v > 0 ? '+' : '−'}${fmt(Math.abs(v))}${u}`, dg = a ? Math.round(r.gfa) - a.gfa : 0, df = a ? r.floors - a.floors : 0; from0 = null; if (el.hidden) seen0 = null;
-  t.innerHTML = `<b>${fmt(r.gfa)}㎡・${r.floors}階</b><span>${st.mode === 'sky' ? '天空率' : '斜線制限'}　容積率 ${fmt(r.gfa / out.S.A * 100)}%${a ? ` <i>${dg || df ? [dg && sg(dg, '㎡'), df && sg(df, '階')].filter(Boolean).join('・') : '変わりません'}</i>` : ''}</span>`;
+  t.innerHTML = `<b>${fmt(r.gfa)}㎡・${r.floors}階</b><span>${st.op ? OPS[st.op][0] + '　' : ''}${st.mode === 'sky' ? '天空率' : '斜線制限'}　容積率 ${fmt(r.gfa / out.S.A * 100)}%${a ? ` <i>${dg || df ? [dg && sg(dg, '㎡'), df && sg(df, '階')].filter(Boolean).join('・') : '変わりません'}</i>` : ''}</span>`;
 }
 $('stripB').onclick = () => { const a = seen0; $('desk').scrollIntoView({block: 'start'}); if (a && st.view === 'box' && out) { shown = a; seen0 = null; show(); } };
 new IntersectionObserver(q => { $('strip').hidden = q[0].isIntersecting; }, {rootMargin: '-25% 0px 0px 0px'}).observe($('desk'));
@@ -236,7 +241,7 @@ const worker = () => { const u = URL.createObjectURL(new Blob([`(${VolumeEngine}
 const input = () => ({...copy(st), cell: V.autoCell(Math.abs(V.area(st.pts)))});
 function run() {
   $('err').textContent = ''; const id = ++turn, inp = input(); if (job) { job.terminate(); job = null; }
-  const done = r => { if (id !== turn) return; job = null; busy = false; delete document.body.dataset.busy; if (r.error) fail(r.error); else { out = r; out.inp = inp; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else { show(); strip(); shelve(); if (wantSave) { wantSave = false; vw.receipt.open(); } } } };
+  const done = r => { if (id !== turn) return; job = null; busy = false; delete document.body.dataset.busy; if (r.error) fail(r.error); else { out = r; out.inp = inp; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else { show(); strip(); shelve(); opening(); if (wantSave) { wantSave = false; vw.receipt.open(); } } } };
   if (!inp.edges.some(e => e.road)) return fail('道路に接する辺を選び、「隣地」を押して「道路」に変えてください');
   const local = () => { try { const r = V.plain(inp); r.check = {slant: checkVolume(V, inp, r, 'slant'), sky: checkVolume(V, inp, r, 'sky')}; done(r); } catch (e) { done({error: e.message}); } };
   try {
@@ -278,7 +283,7 @@ function aim() {
 const poly = (p, y, mat) => { const g = new THREE.ShapeGeometry(new THREE.Shape(p.map(q => new THREE.Vector2(q[0], q[1])))); g.rotateX(-Math.PI / 2); g.translate(0, y, 0); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m; };
 const line = (p, y, color, loop) => new (loop ? THREE.LineLoop : THREE.Line)(new THREE.BufferGeometry().setFromPoints(p.map(q => new THREE.Vector3(q[0], y, -q[1]))), new THREE.LineBasicMaterial({color}));
 
-const ORDER = ['setback', 'abs', 'road', 'side', 'north', 'kodo', 'sky', 'shade', 'bcr', 'slim', 'far'];
+const ORDER = ['setback', 'abs', 'road', 'side', 'north', 'kodo', 'sky', 'shade', 'bcr', 'slim', 'far', 'op'];
 // 画面に出ている形を覚えておき、次の形との差だけを動かす。全部を積み直すのは、敷地を替えたときと「もう一度」だけ
 let shown = null;
 const snap = r => ({S: out.S, H: r.H, fh: st.fh, mode: r === out.slant ? 'slant' : 'sky'});
@@ -412,7 +417,7 @@ function panels(r, cnt, phases, N) {
 // ---------- 画面の切り替え ----------
 const checks = () => out && out.check && out.check[st.mode] || [];
 let last = null, ptr = null;
-const store = createStore(V, () => localStorage), vw = createViews({store, shelf: k => shelf(k), V, map, fmt, RULE, st: () => st, out: () => out, last: () => last, input, worker, check: checks, apply: o => { push(); Object.assign(st, o); change(); }});
+const store = createStore(V, () => localStorage), vw = createViews({OPS, store, opened, keep, shelf: k => shelf(k), V, map, fmt, RULE, st: () => st, out: () => out, last: () => last, input, worker, check: checks, apply: o => { push(); Object.assign(st, o); change(); }});
 function view1(v, quiet) {
   st.view = v; vw.setCur(v); $('desk').dataset.view = v; document.querySelectorAll('#views [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); if (okGL) ren.domElement.hidden = v !== 'box'; $('flat').hidden = v === 'box' || v === 'cards'; $('cards').hidden = v !== 'cards'; anim = null; $('say').textContent = '';
   if (v === 'cards') shelf(); vw.fit(); if (!quiet) { save(); show(); }
@@ -420,7 +425,7 @@ function view1(v, quiet) {
 $('views').onclick = ev => { const v = ev.target.dataset.v; if (v) view1(v); };
 $('hide').onclick = () => { const on = document.querySelector('main').classList.toggle('solo'); $('hide').setAttribute('aria-pressed', on); $('hide').textContent = on ? '入力を出す' : '画面を広く'; };
 let wantSave = false; // 計算中に押されたら、終わってから残す（古い結果と新しい条件を組にしない）
-$('save').onclick = () => { if (busy) { wantSave = true; $('say').textContent = '計算が終わりしだい保存します'; } else vw.receipt.open(); }; $('slipSave').onclick = () => vw.receipt.file(); $('slipImg').onclick = () => vw.receipt.image(); $('slipX').onclick = () => { $('slip').hidden = true; $('save').focus(); };
+$('save').onclick = () => { if (busy) { wantSave = true; $('say').textContent = '計算が終わりしだい保存します'; } else vw.receipt.open(); }; $('slipOver').onclick = () => vw.receipt.choose('over'); $('slipNew').onclick = () => vw.receipt.choose('new'); $('slipSave').onclick = () => vw.receipt.file(); $('slipImg').onclick = () => vw.receipt.image(); $('slipX').onclick = () => { $('slip').hidden = true; $('save').focus(); };
 $('slipName').onchange = ev => { if (vw.receipt.item && vw.receipt.item.id) { store.rename(vw.receipt.item.id, ev.target.value.trim()); shelf(); } };
 $('eye').oninput = ev => vw.VIEW.sky.sel(+ev.target.value); $('eyeW').onclick = () => vw.VIEW.sky.sel(vw.VIEW.sky.worst());
 $('sunp').onclick = () => { const s = vw.VIEW.shade; s.play = !s.play; if (s.play && st.hour >= 15.9) st.hour = 8; s.btn(); vw.go(); }; $('hour2').oninput = ev => { vw.VIEW.shade.play = false; vw.VIEW.shade.btn(); st.hour = +ev.target.value; $('hour').value = st.hour; vw.go(); };
@@ -428,14 +433,26 @@ for (const d of ['y', 'x']) $('cut' + d.toUpperCase() + 'dir').onclick = () => {
 $('cutx').oninput = ev => { st[st.cutDir === 'x' ? 'cutY' : 'cut'] = +ev.target.value; vw.go(); }; $('turn').oninput = () => { if (out) { vw.VIEW.city.make(); vw.go(); } }; $('town').oninput = ev => { $('townO').textContent = +ev.target.value ? ev.target.value + '階' : 'なし'; if (out) { vw.VIEW.city.make(); vw.go(); } }; $('order').onchange = () => vw.VIEW.cards.sort();
 for (const [e, on] of [['pointermove', 1], ['pointerdown', 2], ['pointerleave', 0]]) $('flat').addEventListener(e, ev => { const b = $('flat').getBoundingClientRect(); vw.setMouse(on ? [ev.clientX - b.left, ev.clientY - b.top] : null); if (on === 2 && out && vw.VIEW[st.view].tap) vw.VIEW[st.view].tap(); });
 // ---------- 直近のデータ：アイコンを押すと、その敷地と条件に戻る ----------
-function load(q) { shown = null; push(); const v = 'box'; st = {...copy(DEF), ...copy(q.st), view: v, quest: q.st.quest || ''}; sel = 0; selV = -1; $('slip').hidden = true; if (st.geo) map.open().then(() => { sync(); if (out) show(); }); fit(); view1(v, true); change(); $('stage').scrollIntoView({block: 'nearest'}); }
-let lost = null;
+function load(q) { shown = null; push(); const v = 'box'; st = {...copy(DEF), ...copy(q.st), view: v, quest: q.st.quest || ''}; if (!OPS[st.op]) st.op = ''; sel = 0; selV = -1; $('slip').hidden = true; if (st.geo) map.open().then(() => { sync(); if (out) show(); }); fit(); view1(v, true); change(); $('stage').scrollIntoView({block: 'nearest'}); }
+// 開いているデータ。画面で変えても保存済みの中身はそのままで、上書きを押したときだけ入れ替える
+let openId = null, back = null; try { openId = localStorage.getItem('volume-open'); } catch (e) {}
+function setOpen(k) { openId = k || null; try { if (openId) localStorage.setItem('volume-open', openId); else localStorage.removeItem('volume-open'); } catch (e) {} opening(); }
+function opened() { const q = openId && store.get(openId); return q ? {id: openId, item: q, name: q.name || q.t || '名前なし', dirty: store.same({...copy(DEF), ...q.st}) !== store.same({...copy(DEF), ...st})} : null; }
+function opening() { const o = opened(); $('cur').hidden = !o; if (!o) return; $('curT').textContent = o.dirty ? `「${o.name}」を変更中` : `「${o.name}」を開いています`; $('curN').textContent = o.dirty ? '保存したデータは、上書きするまで元のままです。' : ''; $('curB').hidden = !o.dirty; }
+// 残す：over は開いているデータを入れ替え、new は別のデータとして足す
+function keep(way, q) {
+  const got = way === 'over' ? store.over(openId, q) : store.put(q); if (!got) return null;
+  if (way === 'over') back = {text: `「${got.item.name || got.item.t}」を上書きしました`, act: '前の中身に戻す', q: got.old}; else back = null;
+  setOpen(store.id(got.item)); shelf(openId); return got;
+}
+for (const way of ['over', 'new']) $(way === 'over' ? 'curOver' : 'curNew').onclick = () => { if (busy || !out || !out[st.mode]) { $('curN').textContent = '計算が終わってから押してください。'; return; } const q = vw.receipt.make(), o = opened(); if (way === 'new' && o && o.item.name) q.name = o.item.name + ' 別案'; const got = keep(way, q); $('recentO').textContent = got ? way === 'over' ? '' : `「${got.item.name || got.item.t}」として保存しました` : 'このブラウザには保存できませんでした。'; };
+$('curBack').onclick = () => { const o = opened(); if (o) { load(o.item); $('recentO').textContent = `「${o.name}」を保存した状態に戻しました`; } };
 function shelf(fresh) {
   const a = store.list(), day = t => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}` : `${d.getMonth() + 1}月${d.getDate()}日`; };
-  for (const [box, max] of [['recent1', 12], ['recent2', 6], ['kept', 1e3]]) { const el = $(box); el.textContent = ''; a.slice(0, max).forEach(q => { const w = document.createElement('div'), b = document.createElement('button'), i = document.createElement('img'), t = document.createElement('b'), s = document.createElement('span'), k = store.id(q); w.className = 'item' + (k === fresh ? ' new' : ''); i.alt = ''; if (/^data:image\/png;base64,/.test(q.img || '')) i.src = q.img; t.textContent = q.name || q.t || '名前なし'; s.textContent = q.name && q.t ? q.t : `${V.ZONES[q.st.zone].name}　${day(q.at)}`; b.append(i, t, s); b.setAttribute('aria-label', `${t.textContent} ${s.textContent} を読み込む`); b.onclick = () => { store.touch(k); load(q); shelf(); $('recentO').textContent = `「${t.textContent}」を読み込みました`; }; w.append(b);
+  for (const [box, max] of [['recent1', 12], ['recent2', 1e3], ['kept', 1e3]]) { const el = $(box); el.textContent = ''; a.slice(0, max).forEach(q => { const w = document.createElement('div'), b = document.createElement('button'), i = document.createElement('img'), t = document.createElement('b'), s = document.createElement('span'), k = store.id(q); w.className = 'item' + (k === fresh ? ' new' : '') + (k === openId ? ' cur' : ''); i.alt = ''; if (/^data:image\/png;base64,/.test(q.img || '')) i.src = q.img; t.textContent = q.name || q.t || '名前なし'; s.textContent = q.name && q.t ? q.t : `${V.ZONES[q.st.zone].name}　${day(q.at)}`; b.append(i, t, s); b.setAttribute('aria-label', `${t.textContent} ${s.textContent} を読み込む`); b.onclick = () => { store.touch(k); load(q); setOpen(k); shelf(); $('recentO').textContent = `「${t.textContent}」を読み込みました`; }; w.append(b);
     if (box !== 'recent1') { const x = document.createElement('button'); x.className = 'del'; x.textContent = '取り出す'; x.setAttribute('aria-label', `${t.textContent} を取り出す`); x.onclick = () => handOver(q, t.textContent, w.parentElement); w.append(x); }
-    if (box === 'kept') { const x = document.createElement('button'); x.className = 'del'; x.textContent = '消す'; x.setAttribute('aria-label', `${t.textContent} を消す`); x.onclick = () => { lost = store.remove(k); shelf(); if (lost) $('back').focus(); }; w.append(x); } el.append(w); }); }
-  $('keptH').hidden = !a.length; $('recent').classList.toggle('none', !a.length); $('backP').hidden = !lost; if (lost) $('backT').textContent = `「${lost.name || lost.t}」を消しました`;
+    if (box !== 'recent1') { const x = document.createElement('button'); x.className = 'del'; x.textContent = '消す'; x.setAttribute('aria-label', `${t.textContent} を消す`); x.onclick = () => { const q = store.remove(k); if (!q) return; back = {text: `「${q.name || q.t || '名前なし'}」を消しました`, act: '元に戻す', q}; $('hand').hidden = true; $('recentO').textContent = ''; shelf(); $(box === 'kept' ? 'back' : 'back2').focus({preventScroll: true}); }; w.append(x); } el.append(w); }); }
+  $('keptH').hidden = !a.length; $('recent').classList.toggle('none', !a.length); for (const n of ['', '2']) { $('backP' + n).hidden = !back; if (back) { $('backT' + n).textContent = back.text; $('back' + n).textContent = back.act; } } opening();
 }
 // 取り出す：共有シートかファイル、またはデータを丸ごと含むリンク。リンクの # 以降はサーバーに送られない
 const pack = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), unpack = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
@@ -446,15 +463,15 @@ function handOver(q, name, shelfEl) {
   $('handL').onclick = async () => { const u = location.href.split('#')[0] + '#d=' + pack(store.file(q)); try { await navigator.clipboard.writeText(u); $('handO').textContent = 'リンクをコピーしました。開くと同じ敷地と条件が出ます。'; } catch (e) { $('handU').hidden = false; $('handU').value = u; $('handU').select(); $('handO').textContent = '下のリンクを長押ししてコピーしてください。'; } };
   $('handF').focus({preventScroll: true});
 }
-function fromLink() { const m = location.hash.match(/^#d=([\w-]+)$/); if (!m) return; history.replaceState(null, '', location.pathname + location.search); try { const q = store.parse(unpack(m[1])); load(q); fromFile = q; $('recentO').textContent = `「${q.name || 'リンクのデータ'}」を読み込みました`; } catch (e) { $('recentO').textContent = 'リンクのデータを読めませんでした。途中で切れているかもしれません。'; } }
+function fromLink() { const m = location.hash.match(/^#d=([\w-]+)$/); if (!m) return; history.replaceState(null, '', location.pathname + location.search); try { const q = store.parse(unpack(m[1])); load(q); setOpen(null); fromFile = q; $('recentO').textContent = `「${q.name || 'リンクのデータ'}」を読み込みました`; } catch (e) { $('recentO').textContent = 'リンクのデータを読めませんでした。途中で切れているかもしれません。'; } }
 addEventListener('hashchange', fromLink);
-$('back').onclick = () => { if (lost && store.restore(lost)) lost = null; shelf(); };
+for (const i of ['back', 'back2']) $(i).onclick = () => { if (back && store.restore(back.q)) back = null; shelf(); };
 for (const i of ['open1', 'open2']) $(i).onclick = () => $('file').click();
-async function take(f) { const say = t => { $('recentO').textContent = t; if (!$('slip').hidden) $('slipO').textContent = t; }; if (!f) return; if (f.size > 2e6) return say('ファイルが大きすぎます'); try { const q = store.parse(await f.text()); load(q); fromFile = q; say(`「${q.name || f.name}」を読み込みました`); } catch (e) { say(`読み込めません。${e.message}`); } }
+async function take(f) { const say = t => { $('recentO').textContent = t; if (!$('slip').hidden) $('slipO').textContent = t; }; if (!f) return; if (f.size > 2e6) return say('ファイルが大きすぎます'); try { const q = store.parse(await f.text()); load(q); setOpen(null); fromFile = q; say(`「${q.name || f.name}」を読み込みました`); } catch (e) { say(`読み込めません。${e.message}`); } }
 let fromFile = null; // 計算が終わったらアイコンを作って棚に加える
 $('file').onchange = ev => { take(ev.target.files[0]); ev.target.value = ''; };
 const desk = $('desk'); desk.addEventListener('dragover', ev => ev.preventDefault()); desk.addEventListener('drop', ev => { ev.preventDefault(); take(ev.dataTransfer.files[0]); });
-function shelve() { const r = out[st.mode], q = fromFile; if (!q || !r) return; fromFile = null; store.put({st: q.st, name: q.name, at: q.at, used: Date.now(), img: vw.receipt.icon(out, st), t: `${r.floors}階　${fmt(r.gfa)}㎡`}); shelf(); }
+function shelve() { const r = out[st.mode], q = fromFile; if (!q || !r) return; fromFile = null; const got = store.put({st: q.st, name: q.name, at: q.at, used: Date.now(), img: vw.receipt.icon(out, st), t: `${r.floors}階　${fmt(r.gfa)}㎡`}); if (got) setOpen(store.id(got.item)); shelf(); }
 
 // ---------- お題 ----------
 const won = new Set();
@@ -465,7 +482,7 @@ function quest() {
   $('goal').textContent = busy ? 'お題：計算しています' : s.ok ? `お題「${p.name}」達成` : `お題：${left[0].t}${left[0].left ? `（${left[0].left}）` : ''}`;
   $('quest').innerHTML = `<p class="note">${p.rule}</p><h3>${p.name}</h3><p>${p.brief}</p><ul>${s.goals.map(g => `<li class="${g.ok ? 'ok' : ''}"><span>${g.ok ? '✓' : '・'}</span><span>${g.t}</span><span>${g.left}</span></li>`).join('')}</ul>${s.ok ? '<p class="won">達成。この形で成り立ちます</p>' : `<details${open ? ' open' : ''}><summary>ヒント</summary><p>${p.hint}</p></details>`}<div class="row"><button data-a="see">「${vw.NAMES[p.see]}」で見る</button><button data-a="again">最初から</button>${n < PROJECTS.length - 1 ? '<button data-a="next">次のお題</button>' : ''}<button data-a="end">お題をやめる</button></div>`;
 }
-function begin(p) { shown = null; push(); const v = st.view === 'cards' ? 'box' : st.view; st = {...projectState(p, DEF), quest: p.id, view: v}; sel = 0; selV = -1; if (st.geo) map.open().then(() => { sync(); if (out) show(); }); fit(); change(); if (v !== st.view || $('cards').hidden === false) view1(v, true); $('play6').scrollIntoView({block: 'nearest'}); }
+function begin(p) { shown = null; push(); setOpen(null); const v = st.view === 'cards' ? 'box' : st.view; st = {...projectState(p, DEF), quest: p.id, view: v}; sel = 0; selV = -1; if (st.geo) map.open().then(() => { sync(); if (out) show(); }); fit(); change(); if (v !== st.view || $('cards').hidden === false) view1(v, true); $('play6').scrollIntoView({block: 'nearest'}); }
 $('qs').onclick = ev => { const b = ev.target.closest('button'); if (b) begin(PROJECTS.find(p => p.id === b.dataset.q)); };
 $('quest').onclick = ev => { const a = ev.target.dataset.a, n = PROJECTS.findIndex(p => p.id === st.quest); if (a === 'see') view1(PROJECTS[n].see); if (a === 'again') begin(PROJECTS[n]); if (a === 'next') begin(PROJECTS[n + 1]); if (a === 'end') { st.quest = ''; save(); quest(); } };
 // 困ったときに渡せる、条件と結果の写し。場所は含めない
@@ -474,7 +491,7 @@ $('copy').onclick = async () => { const {geo, ...s} = st, r = out && out[st.mode
 // ---------- 起動 ----------
 function boot(d) {
   let s = d && d.st; if (!s) try { s = JSON.parse(localStorage.getItem('volume1')); } catch (e) {}
-  if (s && Array.isArray(s.pts) && s.edges && s.pts.length === s.edges.length && V.ZONES[s.zone]) st = {...DEF, ...s};
+  if (s && Array.isArray(s.pts) && s.edges && s.pts.length === s.edges.length && V.ZONES[s.zone]) st = {...DEF, ...s}; if (!OPS[st.op]) st.op = '';
   if (st.geo) map.open().then(on => { if (!on && !map.sample) st.geo = null; sync(); heights(); zoning(); });
   if (!vw.NAMES[st.view]) st.view = 'box'; view1(st.view, true); quest(); shelf(); sync(); resize(); run(); light();
 }
