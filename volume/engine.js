@@ -192,14 +192,15 @@ function skyAt(S, g, x, y, H, fh, n) {
   return {conf: conf * k, plan: plan * k, back: back * k, take: take * k, cm, hit, a0, aw};
 }
 const RAYS = 400; // 一点あたり。間口が狭くても誤差が0.03%に収まる細かさ
-function skySetup(S) {
+function skySetup(S, hold) {
   const pts = [], rays = [], by = S.cells.map(() => []);
-  const groups = skyGroups(S);
-  for (const g of groups) {
+  const groups = skyGroups(S).filter(g => hold !== (g.e.road ? 'road' : 'side')), blind = [];
+  for (const g of groups) { const first = pts.length;
     const {e} = g, n = Math.max(1, Math.ceil(e.L / g.step - EPS));
     const inReg = S.cells.map(c => g.h(c.x, c.y) < INF);
     for (let k = 0; k <= n; k++) {
       const x = e.a[0] + (e.b[0] - e.a[0]) * k / n + e.out[0] * g.off, y = e.a[1] + (e.b[1] - e.a[1]) * k / n + e.out[1] * g.off;
+      if (inside(S.P, x, y) || S.E.some(q => segDist(q.a, q.b, x, y) < .05)) continue; // へこんだ敷地では、辺の外側へ離れた点が自分の敷地に入ることがある。令135条の9・10の測定点は境界線の外側なので除く
       const [a0, aw] = span(S, x, y, e.out), w = aw / 2 / Math.PI / RAYS; let conf = 0; const p = pts.length;
       for (let r = 0; r < RAYS; r++) {
         const a = a0 + (r + .5) * aw / RAYS, d = [Math.cos(a), Math.sin(a)];
@@ -211,8 +212,10 @@ function skySetup(S) {
       }
       pts.push({x, y, edge: e.i, road: !!e.road, conf: conf * w, w});
     }
+    if (pts.length === first) blind.push(g); // 測れる点が一つもない辺は、天空率で外さず斜線のまま守る
   }
-  return {pts, rays: Int32Array.from(rays), by: by.map(b => Float64Array.from(b))};
+  const lid = S.cells.map(c => { let m = INF; for (const g of blind) for (const a of [-1, 1]) for (const b of [-1, 1]) m = Math.min(m, g.h(c.x + a * S.u / 2, c.y + b * S.u / 2)); return hold === 'road' ? Math.min(m, c.hRoad) : hold === 'side' ? Math.min(m, c.hSide) : m; });
+  return {hold: hold || '', pts, lid, rays: Int32Array.from(rays), by: by.map(b => Float64Array.from(b))};
 }
 
 // 日影：5m・10m ラインの測定点。道路に面する側は幅員の緩和（10m以下は中心、10m超は反対側から5m）
@@ -303,6 +306,32 @@ function grow(S, F, cap, K, D, maxGFA, ctr) {
   gfa = 0; let floors = 0, foot = 0; H.forEach(v => { gfa += v * ca; floors = Math.max(floors, v); foot += v ? ca : 0; });
   return {H, why, gfa, floors, foot};
 }
+// 積み終えた形の上に、まだ規定に触れない箱を下の階から足す。斜線の内側に収まる形も出発点にできるので、天空率の答えが斜線制限を下回らない
+function refill(S, r, cap, K, D, maxGFA, maxN) {
+  const n = S.cells.length, H = Uint8Array.from(r.H), fh = S.inp.fh, ca = S.u * S.u, sq = v => v * v / (1 + v * v), sm = new Float64Array(K.rays.length), sb = new Float64Array(K.pts.length), on = D && new Uint8Array(D.rays.length), hr = D && new Float64Array(D.pts.length);
+  let gfa = 0, foot = 0; H.forEach((f, c) => { if (!f) return; gfa += f * ca; foot++; const q = K.by[c]; for (let k = 0; k < q.length; k += 2) sm[q[k]] = Math.max(sm[q[k]], f * fh / q[k + 1]); if (D) { const p = D.by[c]; for (let k = 0; k < p.length; k += 2) if (f * fh > p[k + 1]) on[p[k]] = 1; } });
+  sm.forEach((v, k) => { sb[K.rays[k]] += sq(v) * K.pts[K.rays[k]].w; }); if (D) on.forEach((v, k) => { if (v) hr[D.rays[k]] += STEP; });
+  const why = {...r.why}, at = (i, j) => { const k = i < 0 || j < 0 || i >= S.nx || j >= S.ny ? -1 : S.idx[j * S.nx + i]; return k < 0 ? 0 : H[k]; };
+  // まわりの箱が多い所から足し、へこみを先に埋める
+  const F = r.F.slice(), near = c => { const q = S.cells[c], h = H[c]; let m = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (at(q.i + a, q.j + b) > h) m++; return m; }, rank = new Map(F.map((c, k) => [c, k]));
+  for (let f = 1; f <= Math.max(...cap) && gfa + ca <= maxGFA + EPS; f++) for (let turn = 0; turn < 3; turn++) {
+    const L = F.filter(c => H[c] === f - 1 && cap[c] >= f && (f > 1 || foot < maxN)).map(c => [c, near(c)]).sort((a, b) => b[1] - a[1] || rank.get(a[0]) - rank.get(b[0])); let put = 0;
+    for (const [c] of L) {
+      if (gfa + ca > maxGFA + EPS) { why[c] = 'far'; continue; } if (f === 1 && foot >= maxN) break;
+      const h = f * fh, q = K.by[c], t = new Map(); let bad = '';
+      for (let k = 0; k < q.length; k += 2) { const v = h / q[k + 1]; if (v > sm[q[k]]) { const p = K.rays[q[k]]; t.set(p, (t.get(p) || 0) + (sq(v) - sq(sm[q[k]])) * K.pts[p].w); } }
+      for (const [p, v] of t) if (sb[p] + v > K.pts[p].conf - MARGIN) { bad = 'sky'; break; }
+      const u = new Map(), z = D && D.by[c]; if (!bad && D) { for (let k = 0; k < z.length; k += 2) if (h > z[k + 1] && !on[z[k]]) { const p = D.rays[z[k]]; u.set(p, (u.get(p) || 0) + STEP); } for (const [p, v] of u) if (hr[p] + v > D.pts[p].lim + EPS) { bad = 'shade'; break; } }
+      if (bad) { why[c] = bad; continue; }
+      for (const [p, v] of t) sb[p] += v; for (let k = 0; k < q.length; k += 2) sm[q[k]] = Math.max(sm[q[k]], h / q[k + 1]);
+      if (D) { for (const [p, v] of u) hr[p] += v; for (let k = 0; k < z.length; k += 2) if (h > z[k + 1]) on[z[k]] = 1; }
+      if (!H[c]) foot++; H[c] = f; gfa += ca; put++;
+    }
+    if (!put) break;
+  }
+  tidy(S, H); let floors = 0; gfa = foot = 0; H.forEach(v => { gfa += v * ca; floors = Math.max(floors, v); foot += v ? ca : 0; });
+  return {...r, H, why, gfa, foot, floors};
+}
 // 孤立した箱と、小さすぎる階を落とす（減らすだけなので規定は守られたまま）
 function tidy(S, H) {
   const {cells, idx, nx, ny, u} = S, at = (i, j) => i < 0 || j < 0 || i >= nx || j >= ny || idx[j * nx + i] < 0 ? 0 : H[idx[j * nx + i]];
@@ -314,10 +343,10 @@ function tidy(S, H) {
   for (let f = top; f > 0; f--) { let n = 0; H.forEach(v => { if (v >= f) n++; }); if (n >= need) break; H.forEach((v, k) => { if (v >= f) H[k] = f - 1; }); }
 }
 
-function best(S, sky, K, D) {
+function best(S, sky, K, D, from) {
   const {inp, cells, u} = S, ca = u * u, fh = inp.fh, maxGFA = S.A * S.far / 100, maxN = Math.floor(S.A * inp.bcr / 100 / ca + EPS);
-  const caps = cells.map(c => !c.free ? 0 : Math.max(0, Math.min(90, Math.floor(Math.min(S.hAbs, c.hNorth, c.hKodo, sky ? INF : Math.min(c.hRoad, c.hSide)) / fh + EPS))));
-  const g = Math.max(u, 1), steps = [0, 1, 2, 3, 4, 6, 8], seen = new Set(); let win = null;
+  const caps = cells.map((c, k) => !c.free ? 0 : Math.max(0, Math.min(90, Math.floor(Math.min(S.hAbs, c.hNorth, c.hKodo, sky ? K.lid[k] : Math.min(c.hRoad, c.hSide)) / fh + EPS))));
+  const g = Math.max(u, 1), steps = [0, 1, 2, 3, 4, 6, 8], seen = new Set(); let win = null; const good = [];
   const lowLimit = S.z.low ? Math.min(2, Math.floor(7 / fh)) : Math.floor(10 / fh + EPS); // 日影規制の対象外となる高さ
   const runs = D ? [[D, 90], [null, lowLimit]] : [[null, 90]];
   for (const a of steps) for (const b of steps) {
@@ -334,9 +363,16 @@ function best(S, sky, K, D) {
       F = F.slice().sort((m, n) => Math.abs(cells[m].i - ctr[0]) + Math.abs(cells[m].j - ctr[1]) - Math.abs(cells[n].i - ctr[0]) - Math.abs(cells[n].j - ctr[1]) || m - n);
       const lim = Math.min(lim0, slim), r = grow(S, F, lim < 90 ? caps.map(v => Math.min(v, lim)) : caps, K, d, maxGFA, ctr);
       r.F = F; r.caps = caps; r.noShade = !!D && !d; r.lim = lim; r.cutBcr = pre > maxN;
+      if (sky) good.push(r); take(r);
+    }
+  }
+  // 天空率：延床の大きい案と、斜線制限の答えを出発点に、まだ足せる箱を足して比べ直す
+  if (sky) { good.sort((a, b) => b.gfa - a.gfa); const seeds = good.filter((g, k) => k < 6);
+    if (from) { const lim = from.lim, cap = caps.map((v, k) => Math.min(v, from.H[k])), F = from.F.slice(), ctr = [0, 1].map(d => F.reduce((q, k) => q + (d ? cells[k].j : cells[k].i), 0) / F.length), g = grow(S, F, cap, K, from.noShade ? null : D, maxGFA, ctr); if (g.gfa) seeds.push({...g, F, caps, noShade: from.noShade, lim, cutBcr: from.cutBcr}); }
+    for (const g of seeds) take(refill(S, g, caps.map(v => Math.min(v, g.lim)), K, g.noShade ? null : D, maxGFA, maxN)); }
+  function take(r) {
       const full = g => Math.min(g.gfa, maxGFA * .985), t = win && full(r) - full(win), tol = S.A * .01;
       if (!win || t > tol || (Math.abs(t) <= tol && (inp.shape === 'tall' ? r.floors > win.floors || (r.floors === win.floors && r.gfa > win.gfa) : r.floors < win.floors || (r.floors === win.floors && r.gfa > win.gfa)))) win = r;
-    }
   }
   if (!win) return null;
   const set = new Set(win.F);
@@ -345,21 +381,25 @@ function best(S, sky, K, D) {
     const c = cells[k], h = f * fh - 1e-6;
     if (!c.free) return 'setback';
     if (h > S.hAbs) return 'abs';
-    if (!sky && h > c.hRoad) return 'road';
-    if (!sky && h > c.hSide) return 'side';
+    if ((!sky || K.hold === 'road') && h > c.hRoad) return 'road';
+    if ((!sky || K.hold === 'side') && h > c.hSide) return 'side';
     if (h > c.hNorth) return 'north';
     if (h > c.hKodo) return 'kodo';
     if (!set.has(k)) return win.cutBcr ? 'bcr' : K ? 'sky' : D ? 'shade' : 'far';
     if (f > win.lim) return win.noShade ? 'shade' : 'slim';
     return win.why[k] || 'far';
   };
-  win.sky = K ? measureSky(S, K, win.H) : null;
+  win.hold = K ? K.hold : ''; win.sky = K ? measureSky(S, K, win.H) : null;
   win.shade = D && !win.noShade ? measureShade(S, D, win.H) : null;
   return win;
 }
 function solve(inp) {
   const S = setup(inp), K = skySetup(S), D = shadeSetup(S);
-  return {S, K, D, slant: best(S, false, null, D), sky: best(S, true, K, D)};
+  const slant = best(S, false, null, D); let sky = best(S, true, K, D, slant);
+  // 天空率は道路・隣地を別々に選んで使える（法56条7項）。両方に使っても容積が余るときは、片方だけ斜線のまま残す案も比べる
+  const room = r => !r || r.gfa < Math.min(S.A * S.far / 100 * .985, slant ? slant.gfa * 1.15 : 1e9);
+  if (S.z.n) for (const hold of ['road', 'side']) if (room(sky)) { const r = best(S, true, skySetup(S, hold), D, slant); if (r && (!sky || r.gfa > sky.gfa + S.A * .02)) sky = r; }
+  return {S, K, D, slant, sky};
 }
 // 画面へ渡す形（関数を含まない）。why は [升 * 90 + 階-1] に理由の番号
 const WHY = ['setback', 'abs', 'road', 'side', 'north', 'kodo', 'sky', 'shade', 'bcr', 'slim', 'far'];
@@ -369,7 +409,7 @@ function plain(inp) {
   o.S.E = S.E.map(e => ({...e}));
   for (const m of ['slant', 'sky']) { const r = R[m]; if (!r) { o[m] = null; continue; }
     const why = new Uint8Array(n * 90); for (let k = 0; k < n; k++) for (let f = r.H[k] + 1; f <= 90; f++) why[k * 90 + f - 1] = WHY.indexOf(r.reason(k, f));
-    o[m] = {H: r.H, gfa: r.gfa, floors: r.floors, foot: r.foot, sky: r.sky, shade: r.shade, noShade: r.noShade, why}; }
+    o[m] = {H: r.H, gfa: r.gfa, floors: r.floors, foot: r.foot, sky: r.sky, shade: r.shade, noShade: r.noShade, hold: r.hold, why}; }
   return o;
 }
 // 升目は敷地の広さから決める

@@ -7,7 +7,7 @@ function createStore(V, storage) {
   // 読み込んでよい形か。壊れたファイルや別のファイルはここで断る
   function valid(s) { return !!s && Array.isArray(s.pts) && s.pts.length >= 3 && s.pts.length <= 200 && s.pts.every(p => Array.isArray(p) && num(p[0]) && num(p[1])) && Array.isArray(s.edges) && s.edges.length === s.pts.length && s.edges.every(e => e && num(+e.w)) && !!V.ZONES[s.zone] && ['far', 'bcr', 'fh'].every(k => num(s[k]) && s[k] > 0) && ['slant', 'sky'].includes(s.mode); }
   // 見方や時刻は中身ではないので、同じデータかどうかの比較から外す
-  const same = s => { const {view, hour, cut, anim, quest, px, ...r} = s; return JSON.stringify(Object.keys(r).sort().map(k => [k, r[k]])); };
+  const same = s => { const {view, hour, cut, anim, quest, px, cutY, cutDir, ...r} = s; return JSON.stringify(Object.keys(r).sort().map(k => [k, r[k]])); };
   const id = q => q.id || String(q.at);
   return {
     valid, id, list: () => read().sort((a, b) => when(b) - when(a)),

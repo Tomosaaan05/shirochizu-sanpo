@@ -114,6 +114,31 @@ function createMap(onLoad) {
       for (const e of q.edges) for (let i = 1; i < e.p.length; i++) { const p = [(ox + e.p[i - 1][0] * U) * f.sx, (oy - e.p[i - 1][1] * U) * f.sy], r = [(ox + e.p[i][0] * U) * f.sx, (oy - e.p[i][1] * U) * f.sy], dx = r[0] - p[0], dy = r[1] - p[1], l = dx * dx + dy * dy; if (!l || Math.abs(dx * uy - dy * ux) > .4 * Math.sqrt(l)) continue; const t = Math.max(0, Math.min(1, ((m[0] - p[0]) * dx + (m[1] - p[1]) * dy) / l)); best = Math.min(best, Math.hypot(m[0] - p[0] - t * dx, m[1] - p[1] - t * dy)); } }
     return best;
   };
+  // 敷地の辺のうち、道路縁の近く（tol m 以内）をほぼ平行に走るものを、道路縁の上へ移す。角は隣の辺との交点で引き直す
+  M.fitRoad = function (g, pts, tol) {
+    const n = pts.length, box = [Math.min(...pts.map(p => p[0])) - 8, Math.min(...pts.map(p => p[1])) - 8, Math.max(...pts.map(p => p[0])) + 8, Math.max(...pts.map(p => p[1])) + 8], f = frame(g), S = W / 65536, seg = [];
+    const cx = [Math.floor((f.x0 + box[0] / f.sx + W / 2) / S), Math.floor((f.x0 + box[2] / f.sx + W / 2) / S)], cy = [Math.floor((W / 2 - f.y0 - box[3] / f.sy) / S), Math.floor((W / 2 - f.y0 - box[1] / f.sy) / S)];
+    for (let ty = cy[0]; ty <= cy[1]; ty++) for (let tx = cx[0]; tx <= cx[1]; tx++) { const q = getVec(tx, ty); if (!q) continue; const ox = tx * S - W / 2 - f.x0, oy = W / 2 - ty * S - f.y0, U = S / 4096, at = p => [(ox + p[0] * U) * f.sx, (oy - p[1] * U) * f.sy];
+      for (const e of q.edges) for (let i = 1; i < e.p.length; i++) { const a = at(e.p[i - 1]), b = at(e.p[i]); if (Math.max(a[0], b[0]) > box[0] && Math.min(a[0], b[0]) < box[2] && Math.max(a[1], b[1]) > box[1] && Math.min(a[1], b[1]) < box[3]) seg.push([a, b]); } }
+    const hit = [], L = pts.map((a, i) => { const b = pts[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9, u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], v = [u[1], -u[0]], s = [];
+      for (const t of [.1, .25, .4, .5, .6, .75, .9]) { const p = [a[0] + u[0] * l * t, a[1] + u[1] * l * t]; let m = 1e9; for (const [c, d] of seg) { const dx = d[0] - c[0], dy = d[1] - c[1], z = Math.hypot(dx, dy); if (!z || Math.abs(dx * u[0] + dy * u[1]) < .94 * z) continue; const det = v[0] * dy - v[1] * dx, X0 = c[0] - p[0], Y0 = c[1] - p[1], k = (X0 * dy - Y0 * dx) / det, w = (X0 * v[1] - Y0 * v[0]) / det; if (w >= 0 && w <= 1 && Math.abs(k) < Math.abs(m)) m = k; } if (Math.abs(m) <= tol) s.push([t * l, m]); }
+      if (s.length < 4 || l < 2) return {p: a, u};
+      const mt = s.reduce((q, z) => q + z[0], 0) / s.length, md = s.reduce((q, z) => q + z[1], 0) / s.length, k = s.reduce((q, z) => q + (z[0] - mt) * (z[1] - md), 0) / s.reduce((q, z) => q + (z[0] - mt) ** 2, 0), fit = t => md + k * (t - mt);
+      if (Math.max(...s.map(z => Math.abs(z[1] - fit(z[0])))) > .6) return {p: a, u}; // 曲がった道路縁は一本の線にできない
+      const A = [a[0] + v[0] * fit(0), a[1] + v[1] * fit(0)], B = [b[0] + v[0] * fit(l), b[1] + v[1] * fit(l)], z = Math.hypot(B[0] - A[0], B[1] - A[1]); hit.push({i, by: Math.max(Math.abs(fit(0)), Math.abs(fit(l)))}); return {p: A, u: [(B[0] - A[0]) / z, (B[1] - A[1]) / z]}; });
+    if (!hit.length) return null; const on = new Set(hit.map(q => q.i));
+    const out = pts.map((p, i) => { const h = (i + n - 1) % n; if (!on.has(i) && !on.has(h)) return p; const a = L[h], b = L[i], det = a.u[0] * b.u[1] - a.u[1] * b.u[0]; let q; if (Math.abs(det) < .2) { const e = on.has(i) ? b : a, t = (p[0] - e.p[0]) * e.u[0] + (p[1] - e.p[1]) * e.u[1]; q = [e.p[0] + e.u[0] * t, e.p[1] + e.u[1] * t]; } else { const t = ((b.p[0] - a.p[0]) * b.u[1] - (b.p[1] - a.p[1]) * b.u[0]) / det; q = [a.p[0] + a.u[0] * t, a.p[1] + a.u[1] * t]; } return Math.hypot(q[0] - p[0], q[1] - p[1]) > tol * 2.5 ? null : [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]; });
+    return out.some(q => !q) ? null : {pts: out, on: [...on], by: Math.max(...hit.map(q => q.by))};
+  };
+  // 標高 T.P. [m]。細かい測量から順に探す：1m・5m・10m の標高タイル
+  const dem = new Map(), DEM = [['dem1a_png', 17, '1m'], ['dem5a_png', 15, '5m'], ['dem5b_png', 15, '5m'], ['dem_png', 14, '10m']];
+  function demTile(kind, z, x, y) { const k = `${kind}/${z}/${x}/${y}`; if (!dem.has(k)) dem.set(k, new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 256; const q = c.getContext('2d', {willReadFrequently: true}); q.drawImage(i, 0, 0); try { ok(q.getImageData(0, 0, 256, 256).data); } catch (e) { ok(null); } }; i.onerror = () => ok(null); i.src = BASE + k + '.png'; })); return dem.get(k); }
+  M.demValue = (r, g, b) => { const v = r * 65536 + g * 256 + b; return v === 8388608 ? null : (v < 8388608 ? v : v - 16777216) * .01; };
+  M.height = async function (g, ps) {
+    if (!g || !M.online) return null; const f = frame(g);
+    for (const [kind, z, mesh] of DEM) { const S = W / 2 ** z, o = await Promise.all(ps.map(async p => { const X0 = (f.x0 + p[0] / f.sx + W / 2) / S, Y0 = (W / 2 - f.y0 - p[1] / f.sy) / S, d = await demTile(kind, z, Math.floor(X0), Math.floor(Y0)); if (!d) return null; const k = (Math.floor(Y0 % 1 * 256) * 256 + Math.floor(X0 % 1 * 256)) * 4; return M.demValue(d[k], d[k + 1], d[k + 2]); })); if (o.every(v => v !== null)) return {h: o, mesh}; }
+    return null;
+  };
   return M;
 }
 if (typeof module !== 'undefined') module.exports = createMap;

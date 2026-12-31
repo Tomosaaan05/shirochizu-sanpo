@@ -82,14 +82,21 @@ $('mkRect').onclick = () => { const w = parseFloat($('rw').value), d = parseFloa
 for (const [i, d] of [['rotL', 1], ['rotR', -1]]) $(i).onclick = () => reshape(SH.map(st.pts, 1, d * (+$('rotStep').value || 1)));
 $('sq').onclick = () => { const r = SH.square(st.pts, st.edges); if (!r || V.selfCross(r.pts)) return; push(); Object.assign(st, r); sel = 0; selV = -1; change(); };
 
+// 略検討なので、道路の際まで正確に描かなくてよい。近い辺は地図の道路縁へ合わせる
+function fitRoads(tol) {
+  $('snap').textContent = ''; if (!st.geo) return []; const q = map.fitRoad(st.geo, st.pts, tol || Math.min(4, Math.max(2, 14 / view.k))); if (!q || V.selfCross(q.pts) || V.area(q.pts) * V.area(st.pts) <= 0) return [];
+  st.pts = q.pts; if (q.by > .05) $('snap').textContent = `辺 ${q.on.map(i => String.fromCharCode(65 + i)).join('・')} を、地図の道路の際に合わせました（最大 ${fmt(q.by, 1)}m）。「元に戻す」で戻せます。`; return q.on;
+}
+// 道路は、向かいの道路縁が見つかり、敷地側の縁にも近い辺だけを候補にする
+function findRoads(near) {
+  const n = st.pts.length, o = st.pts.map((_, i) => ({i, l: len(i), w: map.roadWidth(st.geo, st.pts[i], st.pts[(i + 1) % n], outward(i))})).filter(q => q.w && q.l > 2 && q.w < 45 && (near.includes(q.i) || map.nearEdge(st.geo, st.pts[q.i], st.pts[(q.i + 1) % n]) < 2.5));
+  o.forEach(q => { if (!st.edges[q.i].road || st.edges[q.i].est) st.edges[q.i] = {road: 1, w: q.w, est: 1}; }); if (o.length) sel = o[0].i; return o.length;
+}
 function newSite(p) {
   if (!p || V.selfCross(p) || Math.abs(V.area(p)) < 10) { $('err').textContent = '形を読み取れませんでした。線が交差しないように囲んでください'; draft = null; return drawPlan(); }
   if (V.area(p) < 0) p.reverse();
   push(); st.pts = p; st.edges = p.map(() => R()); sel = 0; selV = -1; draft = null;
-  if (st.geo) { // 道路は、向かいの道路縁が見つかり、敷地側の縁にも近い辺だけを候補にする
-    const o = p.map((_, i) => ({i, l: len(i), w: map.roadWidth(st.geo, st.pts[i], st.pts[(i + 1) % p.length], outward(i))})).filter(q => q.w && q.l > 2 && q.w < 45 && map.nearEdge(st.geo, st.pts[q.i], st.pts[(q.i + 1) % p.length]) < 2.5);
-    o.forEach(q => { st.edges[q.i] = {road: 1, w: q.w, est: 1}; }); if (o.length) sel = o[0].i;
-  }
+  if (st.geo) { const near = fitRoads(); findRoads(near); }
   setTool('edit'); change();
 }
 const raw = ev => { const r = svg.getBoundingClientRect(); return [(ev.clientX - r.left - view.w / 2) / view.k + view.x, -(ev.clientY - r.top - view.h / 2) / view.k + view.y]; };
@@ -124,7 +131,7 @@ const drop = ev => {
   if (d.free) return newSite(SH.fromStroke(draft, Math.max(.4, 8 / view.k)));
   if (d.tap) { if (d.pan) return; const p = at(ev); draft = draft || []; if (draft.length > 2 && Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1]) * view.k < 20) return newSite(draft); draft.push(p); sync(); return; }
   if (d.edge !== undefined && !d.pan) { sel = d.edge; selV = -1; return sync(); }
-  if (d.undo) { if (d.moved) change(); else { undo.pop(); sync(); } }
+  if (d.undo) { if (d.moved) { if (st.geo) { const near = fitRoads(); if (near.length) findRoads(near); } change(); } else { undo.pop(); sync(); } }
 };
 svg.addEventListener('pointerup', drop); svg.addEventListener('pointercancel', drop);
 svg.addEventListener('wheel', ev => { if (!full && !ev.ctrlKey) return; ev.preventDefault(); const r = svg.getBoundingClientRect(); zoomAt(Math.exp(-ev.deltaY * .002), ev.clientX - r.left, ev.clientY - r.top); }, {passive: false});
@@ -156,6 +163,7 @@ $('off').onclick = () => { push(); st.geo = null; fit(); change(); };
 $('find').onsubmit = async ev => { ev.preventDefault(); const q = $('q').value.trim(); if (!q) return; $('mapMsg').textContent = '探しています'; $('hits').textContent = '';
   try { const r = await map.search(q); $('mapMsg').textContent = r.length ? '' : '見つかりませんでした。町名までで試してください。'; r.forEach(h => { const b = document.createElement('button'); b.type = 'button'; b.textContent = h.name; b.onclick = () => { $('hits').textContent = ''; const c = map.toLocal(st.geo, h); view.x = c[0]; view.y = c[1]; view.k = 3; drawPlan(); }; $('hits').append(b); }); if (r.length === 1) $('hits').firstChild.click(); }
   catch (e) { $('mapMsg').textContent = '検索につながりませんでした。緯度,経度の入力か、地図を動かして探してください。'; } };
+$('toRoad').onclick = () => { if (!st.geo) return; push(); const near = fitRoads(6), n = findRoads(near); if (!near.length && !n) { undo.pop(); $('snap').textContent = '近くに道路の際が見つかりませんでした。辺を道路から6m以内に置いてください。'; return; } if (!$('snap').textContent) $('snap').textContent = '辺はすでに道路の際に合っています。'; change(); };
 $('delV').onclick = () => { if (selV < 0 || st.pts.length < 4) return; push(); st.pts.splice(selV, 1); st.edges.splice(selV, 1); selV = -1; sel = 0; change(); };
 function push() { undo.push(copy(st)); if (undo.length > 60) undo.shift(); }
 $('undo').onclick = () => { if (draft && draft.length) { draft.pop(); return drawPlan(); } if (undo.length) { const g = JSON.stringify(st.geo); st = undo.pop(); sel = 0; selV = -1; if (JSON.stringify(st.geo) !== g) fit(); change(); } };
@@ -180,7 +188,7 @@ function sync() {
   $('northO').textContent = st.north + '°';
   for (const [i, k, v] of [['mSlant', 'mode', 'slant'], ['mSky', 'mode', 'sky'], ['aCut', 'anim', 'cut'], ['aPile', 'anim', 'pile'], ['sLow', 'shape', 'low'], ['sTall', 'shape', 'tall'], ['cutYdir', 'cutDir', 'y'], ['cutXdir', 'cutDir', 'x']]) $(i).setAttribute('aria-pressed', st[k] === v);
   $('cage').setAttribute('aria-pressed', cage); $('undo').disabled = !undo.length; $('delV').disabled = selV < 0 || st.pts.length < 4;
-  const g = !!st.geo; $('north').disabled = $('lat').disabled = g; $('northO').textContent = g ? '地図に合わせています' : st.north + '°'; site.classList.toggle('geo', g); $('desk').classList.toggle('geo', g); $('off').hidden = $('here').hidden = !g;
+  const g = !!st.geo; $('north').disabled = $('lat').disabled = g; $('northO').textContent = g ? '地図に合わせています' : st.north + '°'; site.classList.toggle('geo', g); $('desk').classList.toggle('geo', g); $('off').hidden = $('here').hidden = $('toRoad').hidden = !g;
   $('est').textContent = st.edges.some(e => e.road && e.est) ? '道路の幅員は地図の道路縁から測った目安です。実際の幅員は自治体の道路台帳で確かめてください。' : '';
   if (draft && draft.length) $('undo').disabled = false;
   drawPlan(); dims();
@@ -189,7 +197,16 @@ const save = () => { try { localStorage.setItem('volume1', JSON.stringify(st)); 
 // 計算は別スレッドで。新しい入力が来たら古い計算は捨てる
 let timer = 0, job = null, turn = 0;
 let busy = true;
-function change() { busy = true; document.body.dataset.busy = 1; rebase(); quest(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
+// 標高：道路の中心と敷地の平均。地図につながるときだけ
+let hTurn = 0, hTimer = 0;
+async function heights() {
+  const id = ++hTurn, el = $('tp'); el.textContent = ''; if (!st.geo || !map.online) return; const roads = st.edges.map((e, i) => i).filter(i => st.edges[i].road), n = st.pts.length, xs = st.pts.map(p => p[0]), ys = st.pts.map(p => p[1]), g = [];
+  for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) { const x = Math.min(...xs) + (a + .5) / 7 * (Math.max(...xs) - Math.min(...xs)), y = Math.min(...ys) + (b + .5) / 7 * (Math.max(...ys) - Math.min(...ys)); if (V.inside(st.pts, x, y)) g.push([x, y]); } if (!g.length) g.push(SH.centre(st.pts));
+  const mid = roads.map(i => { const a = st.pts[i], b = st.pts[(i + 1) % n], o = outward(i), w = st.edges[i].w / 2; return [(a[0] + b[0]) / 2 + o[0] * w, (a[1] + b[1]) / 2 + o[1] * w]; }), r = await map.height(st.geo, [...mid, ...g]); if (id !== hTurn) return;
+  if (!r) { el.textContent = '標高は読み取れませんでした。'; return; } const s = r.h.slice(mid.length), av = s.reduce((p, q) => p + q, 0) / s.length, tp = v => `T.P. ${v < 0 ? '−' : '+'}${fmt(Math.abs(v), 1)}m`, gap = roads.map((i, k) => av - r.h[k]), big = gap.some(v => Math.abs(v) >= 1);
+  el.innerHTML = `<b>標高</b> ${roads.map((i, k) => `道路${String.fromCharCode(65 + i)} ${tp(r.h[k])}`).join('　')}　敷地の平均 ${tp(av)}<br>${roads.map((i, k) => `敷地は道路${String.fromCharCode(65 + i)}より ${fmt(Math.abs(gap[k]), 1)}m ${gap[k] < 0 ? '低い' : '高い'}`).join('、')}。国土地理院の${r.mesh}メッシュ標高から読んだ目安です。${big ? '<b>1m以上の高低差があります。</b>' : ''}高低差は斜線・天空率の計算にはまだ入れていません。`;
+}
+function change() { busy = true; clearTimeout(hTimer); hTimer = setTimeout(heights, 500); document.body.dataset.busy = 1; rebase(); quest(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
 const worker = () => { const u = URL.createObjectURL(new Blob([`(${VolumeEngine})(self);const checkVolume=${checkVolume};onmessage=e=>{let r;try{const i=e.data,V=self.Volume;r=V.plain(i);r.check={slant:checkVolume(V,i,r,'slant'),sky:checkVolume(V,i,r,'sky')}}catch(x){r={error:x.message}}postMessage(r)}`], {type: 'text/javascript'})), w = new Worker(u); URL.revokeObjectURL(u); return w; };
 const input = () => ({...copy(st), cell: V.autoCell(Math.abs(V.area(st.pts)))});
 function run() {
@@ -353,7 +370,8 @@ function panels(r, cnt, phases, N) {
   const a = out.slant, b = out.sky, card = (t, q, w) => `<div class="${w ? 'win' : ''}"><p>${t}</p><b>${q ? pc(q.gfa) : 'なし'}</b><span>${q ? `${fmt(q.gfa)}㎡・${q.floors}階・${fmt(q.floors * st.fh, 1)}m` : '建てられません'}</span></div>`;
   const ga = a ? a.gfa : 0, gb = b ? b.gfa : 0, tie = Math.abs(ga - gb) < S.A * .02;
   $('pair').innerHTML = card('斜線制限で建てる', a, ga > gb && !tie) + card('天空率で建てる', b, gb > ga && !tie);
-  $('verdict').textContent = tie ? `どちらでも延床はほぼ同じです。${S.A * S.far / 100 - Math.max(ga, gb) < S.A * .05 ? '容積率を使い切れているので、違いは建物の形に出ます。' : ''}` : gb > ga ? `天空率を使うと、延床が ${fmt(gb - ga)}㎡ 増えます。` : `ここで探した形の中では、斜線制限の方が ${fmt(ga - gb)}㎡ 大きくなりました。天空率でも形を工夫すれば、同じかそれ以上を狙える場合があります。`;
+  const part = b && b.hold ? b.hold === 'road' ? '天空率は隣地側だけに使い、道路側は斜線制限のままにした案です。' : '天空率は道路側だけに使い、隣地側は斜線制限のままにした案です。' : '';
+  $('verdict').textContent = part + (tie ? `どちらでも延床はほぼ同じです。${S.A * S.far / 100 - Math.max(ga, gb) < S.A * .05 ? '容積率を使い切れているので、違いは建物の形に出ます。' : ''}` : gb > ga ? `天空率を使うと、延床が ${fmt(gb - ga)}㎡ 増えます。` : `ここで探した形の中では、斜線制限の方が ${fmt(ga - gb)}㎡ 大きくなりました。天空率でも形を工夫すれば、同じかそれ以上を狙える場合があります。`);
   const max = Math.max(1, ...phases.map(k => cnt[k]));
   $('cut').innerHTML = phases.map(k => `<div><span>${RULE[k][0]}</span><i style="width:${Math.max(.5, cnt[k] / max * 100)}%;background:${RULE[k][1]}"></i><b>${fmt(cnt[k] * ca)}㎡</b></div>`).join('') + `<p class="note" style="margin-top:8px">敷地いっぱいに${N}階まで積んだ箱を、上の行から順にふるい落とした床面積です。残った箱の色は、そこから上を止めた規定を表します。</p>`;
   const fl = []; for (let f = r.floors; f > 0; f--) { let n = 0; r.H.forEach(v => { if (v >= f) n++; }); fl.push([f, n * ca]); } const fm = Math.max(...fl.map(q => q[1]));
@@ -390,9 +408,21 @@ let lost = null;
 function shelf(fresh) {
   const a = store.list(), day = t => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}` : `${d.getMonth() + 1}月${d.getDate()}日`; };
   for (const [box, max] of [['recent1', 12], ['recent2', 6], ['kept', 1e3]]) { const el = $(box); el.textContent = ''; a.slice(0, max).forEach(q => { const w = document.createElement('div'), b = document.createElement('button'), i = document.createElement('img'), t = document.createElement('b'), s = document.createElement('span'), k = store.id(q); w.className = 'item' + (k === fresh ? ' new' : ''); i.alt = ''; if (/^data:image\/png;base64,/.test(q.img || '')) i.src = q.img; t.textContent = q.name || q.t || '名前なし'; s.textContent = q.name && q.t ? q.t : `${V.ZONES[q.st.zone].name}　${day(q.at)}`; b.append(i, t, s); b.setAttribute('aria-label', `${t.textContent} ${s.textContent} を読み込む`); b.onclick = () => { store.touch(k); load(q); shelf(); $('recentO').textContent = `「${t.textContent}」を読み込みました`; }; w.append(b);
+    if (box !== 'recent1') { const x = document.createElement('button'); x.className = 'del'; x.textContent = '取り出す'; x.setAttribute('aria-label', `${t.textContent} を取り出す`); x.onclick = () => handOver(q, t.textContent, w.parentElement); w.append(x); }
     if (box === 'kept') { const x = document.createElement('button'); x.className = 'del'; x.textContent = '消す'; x.setAttribute('aria-label', `${t.textContent} を消す`); x.onclick = () => { lost = store.remove(k); shelf(); if (lost) $('back').focus(); }; w.append(x); } el.append(w); }); }
   $('keptH').hidden = !a.length; $('recent').classList.toggle('none', !a.length); $('backP').hidden = !lost; if (lost) $('backT').textContent = `「${lost.name || lost.t}」を消しました`;
 }
+// 取り出す：共有シートかファイル、またはデータを丸ごと含むリンク。リンクの # 以降はサーバーに送られない
+const pack = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), unpack = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+function handOver(q, name, shelfEl) {
+  const p = $('hand'); shelfEl.after(p); p.hidden = false; $('handT').textContent = `「${name}」を取り出す`; $('handO').textContent = window.claude ? '' : 'リンクには敷地の場所と条件が入ります。'; $('handL').hidden = !!window.claude; $('handU').hidden = true;
+  $('handF').onclick = async () => { const file = `${(q.name || q.t || 'ボリューム').replace(/[\\/:*?"<>|\s]+/g, '_')}.json`, text = store.file(q), f = new File([text], file, {type: 'application/json'});
+    try { if (!window.claude && coarse && navigator.canShare && navigator.canShare({files: [f]})) await navigator.share({files: [f]}); else await vw.receipt.give(file, new Blob([text], {type: 'application/json'})); $('handO').textContent = 'ファイルを渡しました。「ファイルを読み込む」で戻せます。'; } catch (e) { $('handO').textContent = e.name === 'AbortError' ? '取り出しをやめました。' : 'ファイルを渡せませんでした。リンクをお使いください。'; } };
+  $('handL').onclick = async () => { const u = location.href.split('#')[0] + '#d=' + pack(store.file(q)); try { await navigator.clipboard.writeText(u); $('handO').textContent = 'リンクをコピーしました。開くと同じ敷地と条件が出ます。'; } catch (e) { $('handU').hidden = false; $('handU').value = u; $('handU').select(); $('handO').textContent = '下のリンクを長押ししてコピーしてください。'; } };
+  $('handF').focus({preventScroll: true});
+}
+function fromLink() { const m = location.hash.match(/^#d=([\w-]+)$/); if (!m) return; history.replaceState(null, '', location.pathname + location.search); try { const q = store.parse(unpack(m[1])); load(q); fromFile = q; $('recentO').textContent = `「${q.name || 'リンクのデータ'}」を読み込みました`; } catch (e) { $('recentO').textContent = 'リンクのデータを読めませんでした。途中で切れているかもしれません。'; } }
+addEventListener('hashchange', fromLink);
 $('back').onclick = () => { if (lost && store.restore(lost)) lost = null; shelf(); };
 for (const i of ['open1', 'open2']) $(i).onclick = () => $('file').click();
 async function take(f) { const say = t => { $('recentO').textContent = t; if (!$('slip').hidden) $('slipO').textContent = t; }; if (!f) return; if (f.size > 2e6) return say('ファイルが大きすぎます'); try { const q = store.parse(await f.text()); load(q); fromFile = q; say(`「${q.name || f.name}」を読み込みました`); } catch (e) { say(`読み込めません。${e.message}`); } }
@@ -420,7 +450,7 @@ $('copy').onclick = async () => { const {geo, ...s} = st, r = out && out[st.mode
 function boot(d) {
   let s = d && d.st; if (!s) try { s = JSON.parse(localStorage.getItem('volume1')); } catch (e) {}
   if (s && Array.isArray(s.pts) && s.edges && s.pts.length === s.edges.length && V.ZONES[s.zone]) st = {...DEF, ...s};
-  if (st.geo) map.open().then(on => { if (!on && !map.sample) st.geo = null; sync(); });
+  if (st.geo) map.open().then(on => { if (!on && !map.sample) st.geo = null; sync(); heights(); });
   if (!vw.NAMES[st.view]) st.view = 'box'; view1(st.view, true); quest(); shelf(); sync(); resize(); run(); light();
 }
 const ro = new ResizeObserver(() => { resize(); if (view) drawPlan(); if (vw) { vw.fit(); vw.drawMini(); if (out && out[st.mode] && st.view !== 'box' && st.view !== 'cards') { vw.VIEW[st.view].prep(); vw.go(); } } }); ro.observe($('stage')); ro.observe(wrap);
@@ -428,4 +458,5 @@ const theme = () => { pal = null; drawPlan(); if (out) show(); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); const mo = new MutationObserver(theme); mo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({st}));
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+fromLink();
 }

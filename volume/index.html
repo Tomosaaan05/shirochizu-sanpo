@@ -64,6 +64,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 @media(max-width:979px){#mini{height:200px}#live{position:static}}
 @media(max-width:819px){.sw{margin:0 14px 0 0;font-size:14px}.sl input{width:100%}.sl{flex:1 1 100%}.desk .stage{height:calc(100svh - 48px);min-height:500px;max-height:860px}.head{max-width:none;right:0}.sl span{white-space:nowrap;flex:none}.say{top:178px}[data-view=sky] .say small,#zoomer{display:none}[data-view=box] .bar button{padding:6px 9px;font-size:14px}.bar .sl{order:2}.head p{font-size:14px;line-height:1.45}.desk:not([data-view=box]) .big{font-size:38px;margin-top:4px}.desk:not([data-view=box]) h1{display:none}.desk:not([data-view=box]) #goal{margin-top:4px!important}.desk:not([data-view=box]) .big{margin-top:0}.desk:not([data-view=box]) .say{top:128px;left:16px;right:16px;text-align:left;font-size:14px;max-width:none}#views{overflow:visible}#views button{flex:1 1 auto;min-width:0;min-height:48px;padding:0 5px;font-size:15px}#views button[aria-pressed=true]{font-size:16px}.bar{padding:0 12px 12px;gap:6px}.bar button{padding:6px 10px;font-size:15px}.desk:not([data-view=box]):not([data-view=city]) #pick2,.desk.geo[data-view=city] #pick2{display:none}.sl{gap:12px}.sl input{height:40px}.sbar{padding:10px 14px}.acts{flex:1 1 100%}.acts button{flex:1 1 auto;padding:6px 8px;font-size:14px}.slot{height:10px}}
 @media(max-width:375px){.head p{font-size:13px}#sum{letter-spacing:-.03em}[data-view=box] .bar{gap:5px;padding-inline:8px}[data-view=box] .bar button{padding:6px 7px}}
+#hand{padding:12px 0}#hand input{width:100%;margin-top:8px}
 </style></head><body><main>
 <div class="desk" id="desk" data-view="box">
 <nav id="views" aria-label="見方"><button data-v="box" style="--b:#fff;--f:#151515">箱</button><button data-v="sky" style="--b:#0b7fd0;--f:#fff">空</button><button data-v="shade" style="--b:#ffcc00;--f:#141414">影</button><button data-v="cut" style="--b:#1238c8;--f:#fff">断面</button><button data-v="city" style="--b:#ff5a1f;--f:#2a0a02">街</button><button data-v="cards" style="--b:#c9b6f2;--f:#1c1038">くらべる</button><button id="save" style="--b:#ff4f8b;--f:#1b0410">保存</button><button id="hide" aria-pressed="false">画面を広く</button></nav>
@@ -83,7 +84,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
   <div id="slip" hidden role="dialog" aria-label="保存"><div class="slot"></div><div id="paperbox"><canvas id="paper" title="押すと拡大" role="img" aria-label="結果のレシート"></canvas></div><div class="sbar"><p id="slipO" role="status"></p><div class="shelf" id="recent1"></div><label class="nm">名前 <input id="slipName" maxlength="40" placeholder="例：角地の案A" autocomplete="off"></label><div class="acts"><button id="slipSave">ファイルに書き出す</button><button id="open1">ファイルを読み込む</button><button id="slipImg">画像</button><button id="slipX">閉じる</button></div></div></div>
 </div></div>
 <aside>
-  <section id="recent"><div class="top"><h2>直近のデータ</h2><button id="open2">ファイルを読み込む</button></div><p class="note" id="recentN">「保存」を押すと、敷地と条件がここに並びます。アイコンを押すと続きから始められます。</p><div class="shelf" id="recent2"></div><p id="recentO" role="status"></p><input type="file" id="file" accept=".json,application/json" hidden></section>
+  <section id="recent"><div class="top"><h2>直近のデータ</h2><button id="open2">ファイルを読み込む</button></div><p class="note" id="recentN">「保存」を押すと、敷地と条件がここに並びます。アイコンを押すと続きから始められます。</p><div class="shelf" id="recent2"></div><div id="hand" hidden><b id="handT"></b><div class="row"><button id="handF">ファイル</button><button id="handL">リンクをコピー</button></div><input id="handU" readonly hidden aria-label="リンク"><p id="handO" class="note" role="status"></p></div><p id="recentO" role="status"></p><input type="file" id="file" accept=".json,application/json" hidden></section>
   <section id="play6"><h2>お題で試す</h2><p class="note">高さ制限が主役の、架空のプロジェクトです。条件を動かして達成を目指します。</p><div id="qs"></div><div id="quest" hidden></div></section>
   <section id="site">
     <div id="mapwrap"><canvas id="mapc" aria-hidden="true"></canvas><svg id="plan" role="application" aria-label="敷地図。頂点を引いて形を変える"></svg>
@@ -94,9 +95,9 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
       <button id="pick" class="main">地図から敷地を選ぶ</button>
       <form id="find"><input type="search" id="q" aria-label="地名か緯度,経度" placeholder="地名、または緯度,経度"><button id="go">探す</button><button type="button" id="photo" aria-pressed="false">写真</button></form>
       <div id="hits"></div><p id="mapMsg" class="note" role="status"></p>
-      <p id="err" role="alert"></p><p class="note" id="hint"></p>
-      <div class="row"><button id="undo">元に戻す</button><button id="sq">直角に整える</button><button id="delV">頂点を消す</button><button id="here" hidden>敷地をここへ</button><button id="off" hidden>地図を外す</button></div>
-      <div class="dhead"><span></span><span>長さ m</span><span>接する相手</span><span>幅員 m</span></div><div id="dims"></div><p id="est" class="note"></p>
+      <p id="err" role="alert"></p><p class="note" id="hint"></p><p class="note" id="snap" role="status"></p>
+      <div class="row"><button id="undo">元に戻す</button><button id="sq">直角に整える</button><button id="delV">頂点を消す</button><button id="toRoad" hidden>道路の際に合わせる</button><button id="here" hidden>敷地をここへ</button><button id="off" hidden>地図を外す</button></div>
+      <div class="dhead"><span></span><span>長さ m</span><span>接する相手</span><span>幅員 m</span></div><div id="dims"></div><p id="est" class="note"></p><p id="tp" class="note" aria-live="polite"></p>
       <div class="f" style="margin-top:14px"><label>選んだ辺の幅 m<input type="number" id="rw" min="1" max="300" step="0.01"></label><label>奥行 m<input type="number" id="rdp" min="1" max="300" step="0.01"></label><button id="mkRect" class="wide">この寸法の長方形にする</button>
         <label>面積 ㎡（形を保つ）<input type="number" id="areaIn" min="10" max="100000" step="0.01"></label><div class="lab">敷地を回す<div class="turn"><button id="rotL" aria-label="左に回す">↺</button><select id="rotStep" aria-label="回す角度"><option value="0.5">0.5°</option><option value="1" selected>1°</option><option value="5">5°</option><option value="45">45°</option></select><button id="rotR" aria-label="右に回す">↻</button></div></div></div>
       <div class="row"><select id="preset" aria-label="敷地の見本"><option value="">敷地の見本…</option><option value="std">整形・道路1面</option><option value="corner">角地</option><option value="skew">不整形</option><option value="flag">旗竿地</option><option value="wide">大きな敷地</option></select></div>
@@ -132,11 +133,13 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     <label class="lab" style="margin-top:12px;max-width:520px">冬至の影 <output id="hourO"></output><input type="range" id="hour" min="8" max="16" step="0.25"></label></section>
   <section class="span"><details id="law"><summary>計算の前提と、まだ見ていないこと</summary><div class="note"><ul>
     <li>初期ボリュームの当たりをつけるための試算です。申請や事業判断には、所管の特定行政庁の取扱いと専用ソフトで確認してください。</li>
-    <li>床は敷地の広さに応じて0.5〜8mの升目と階高で数え、絵ではそれをさらに細かい箱に割って見せています。斜線の内側に収まる分だけを数えるので、実際に納まる量より少なめに出ます。最大ボリュームは多数の後退パターンを試した中の最良で、数学的な最大の証明ではありません。</li>
+    <li>床は敷地の広さに応じて0.5〜8mの升目と階高で数え、絵ではそれをさらに細かい箱に割って見せています。斜線の内側に収まる分だけを数えるので、実際に納まる量より少なめに出ます。</li>
     <li>容積率は、指定容積率と、前面道路幅員（12m未満）×0.4または0.6の小さい方。共用廊下や駐車場などの不算入、特定道路の緩和は入れていません。</li>
-    <li>「最大」は、後退の取り方を変えた複数の形に下の階から順に箱を積み、その中で延床が最も大きかった案です。数学的に一番大きい形とは限らず、特に天空率では形を工夫するとさらに増えることがあります。</li>
+    <li>「最大」は、後退の取り方を変えた複数の形と斜線制限の形を出発点に、規定に触れない箱を足しきった中で、延床が最も大きかった案です。数学的な最大の証明ではありません。</li>
     <li>道路斜線は適用距離、後退緩和、2以上の道路の緩和、12m以上の道路の1.5勾配を含みます。2以上の道路は最大幅員だけで扱う略算です。</li>
     <li>天空率は道路斜線と隣地斜線を置き換えます。道路の反対側（幅員の半分以内の間隔）と、隣地の外16m・12.4mで、適合建築物より0.04%以上大きいことを確かめます。角地では、狭い道路を実際の幅員のまま比べるため厳しめに出ます。北側斜線の天空率は使いません。</li>
+    <li>天空率は道路側と隣地側で別々に使えるので、片方だけ斜線制限のまま残す案も比べます。へこみのある敷地では、自分の敷地に入ってしまう測定点は除き、測れる点がなくなった辺は斜線制限のまま守ります。入隅の測り方は特定行政庁で取扱いが分かれるため、確認が必要です。</li>
+    <li>標高は国土地理院の標高タイル（T.P.）から読んだ目安です。道路と敷地の高低差による緩和や不利は計算に入れていません。</li>
     <li>日影は冬至の8時から16時（真太陽時）を10分刻みで、5mと10mのラインで確かめます。道路の緩和は含み、北海道の時間帯と、隣の区域へ落ちる影の規制は含みません。</li>
     <li>敷地境界は地図から読んだ目安です。地理院地図の建物や道路縁には誤差があり、筆界は載っていません。確定測量図などの寸法で直してください。</li>
     <li>高低差、公園や水面の緩和、2つの用途地域にまたがる敷地、地区計画、高度利用地区、総合設計、避難や採光などの単体規定は見ていません。</li></ul></div></details></section>
