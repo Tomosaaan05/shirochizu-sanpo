@@ -184,7 +184,7 @@ $('px').onchange = ev => { st.px = ev.target.value; save(); show(); };
 $('north').oninput = ev => { st.north = +ev.target.value; drawPlan(); $('northO').textContent = st.north + '°'; };
 $('north').onpointerdown = push; $('north').onchange = () => change();
 $('hour').oninput = ev => { st.hour = +ev.target.value; $('hour2').value = st.hour; light(); save(); vw.go(); };
-const pick = (id, k, v, re) => $(id).onclick = () => { st[k] = v; re ? change() : (sync(), save(), show(k === 'anim'), strip()); };
+const pick = (id, k, v, re) => $(id).onclick = () => { st[k] = v; re ? change() : (sync(), save(), show(k === 'anim'), strip(), lookFull()); };
 pick('mSlant', 'mode', 'slant'); pick('mSky', 'mode', 'sky'); pick('aCut', 'anim', 'cut'); pick('aPile', 'anim', 'pile'); pick('sLow', 'shape', 'low', 1); pick('sTall', 'shape', 'tall', 1);
 for (const [i, f] of [['zi', 1.25], ['zo', .8]]) $(i).onclick = () => { zoom = Math.min(5, Math.max(.4, zoom * f)); const h = cam.top / f; if (h < 1) return; cam.top = h; cam.bottom = -h; cam.right = h * asp; cam.left = -h * asp; cam.updateProjectionMatrix(); draw(); };
 $('play').onclick = () => show(true); $('cage').onclick = () => { cage = !cage; sync(); if (cageObj) cageObj.visible = cage; draw(); };
@@ -236,12 +236,12 @@ function strip(state) {
 }
 $('stripB').onclick = () => { const a = seen0; $('desk').scrollIntoView({block: 'start'}); if (a && st.view === 'box' && out) { shown = a; seen0 = null; show(); } };
 new IntersectionObserver(q => { $('strip').hidden = q[0].isIntersecting; }, {rootMargin: '-25% 0px 0px 0px'}).observe($('desk'));
-function change() { busy = true; { const r = out && out[st.mode]; if (!from0 && r) from0 = {gfa: Math.round(r.gfa), floors: r.floors}; if (shown && !seen0) seen0 = shown; } strip('busy'); clearTimeout(hTimer); hTimer = setTimeout(() => { heights(); zoning(); }, 500); document.body.dataset.busy = 1; rebase(); quest(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
+function change() { busy = true; { const r = out && out[st.mode]; if (!from0 && r) from0 = {gfa: Math.round(r.gfa), floors: r.floors}; if (shown && !seen0) seen0 = shown; } strip('busy'); clearTimeout(formT); vw.VIEW.cards.stale(); clearTimeout(hTimer); hTimer = setTimeout(() => { heights(); zoning(); }, 500); document.body.dataset.busy = 1; rebase(); quest(); sync(); save(); clearTimeout(timer); $('say').textContent = '計算しています'; timer = setTimeout(run, 60); }
 const worker = () => { const u = URL.createObjectURL(new Blob([`(${VolumeEngine})(self);const checkVolume=${checkVolume};onmessage=e=>{let r;try{const i=e.data,V=self.Volume;r=V.plain(i);r.check={slant:checkVolume(V,i,r,'slant'),sky:checkVolume(V,i,r,'sky')}}catch(x){r={error:x.message}}postMessage(r)}`], {type: 'text/javascript'})), w = new Worker(u); URL.revokeObjectURL(u); return w; };
 const input = () => ({...copy(st), cell: V.autoCell(Math.abs(V.area(st.pts)))});
 function run() {
   $('err').textContent = ''; const id = ++turn, inp = input(); if (job) { job.terminate(); job = null; }
-  const done = r => { if (id !== turn) return; job = null; busy = false; delete document.body.dataset.busy; if (r.error) fail(r.error); else { out = r; out.inp = inp; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else { show(); strip(); shelve(); opening(); if (wantSave) { wantSave = false; vw.receipt.open(); } } } };
+  const done = r => { if (id !== turn) return; job = null; busy = false; delete document.body.dataset.busy; if (r.error) fail(r.error); else { out = r; out.inp = inp; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else { show(); strip(); shelve(); opening(); lookFull(); if (wantSave) { wantSave = false; vw.receipt.open(); } } } };
   if (!inp.edges.some(e => e.road)) return fail('道路に接する辺を選び、「隣地」を押して「道路」に変えてください');
   const local = () => { try { const r = V.plain(inp); r.check = {slant: checkVolume(V, inp, r, 'slant'), sky: checkVolume(V, inp, r, 'sky')}; done(r); } catch (e) { done({error: e.message}); } };
   try {
@@ -396,7 +396,19 @@ function tick(now) {
 // ---------- 数値 ----------
 // 上限が按分で決まっているときは、元の容積率も並べる（611% のような半端な数字だけだと、外れて見える）
 const mixed = () => found && found.mix && found.far === st.far && out && Math.abs(out.S.far - st.far) < .5 ? found.mix : '';
-function sumLine() { const r = out && out[st.mode]; if (!r || (st.view !== 'box' && st.view)) return; const S = out.S, pc = v => fmt(v / S.A * 100) + '%', m = mixed(); $('sum').textContent = `容積率 ${pc(r.gfa)}（上限 ${fmt(S.far)}%${m ? `＝${m}の按分` : ''}）　${['plate', 'high'].includes(st.op) && r.std ? `${fmt(r.std)}㎡×` : ''}${r.floors}階・${fmt(r.floors * st.fh, 1)}m　建蔽率 ${pc(r.foot)}`; }
+// 同じ広さの階をまとめる：332㎡×7階＋312㎡×9階
+function byFloor(r) { const a = [], ca = out.S.u * out.S.u; for (let f = 1; f <= r.floors; f++) { const v = r.H.reduce((n, h) => n + (h >= f ? 1 : 0), 0) * ca, z = a[a.length - 1]; if (z && Math.abs(z[0] - v) < .01) z[1]++; else a.push([v, 1]); } return a.length > 3 ? '' : a.map(([v, n]) => `${fmt(v)}㎡×${n}階`).join('＋'); }
+function sumLine() { const r = out && out[st.mode]; if (!r || (st.view !== 'box' && st.view)) return; const S = out.S, pc = v => fmt(v / S.A * 100) + '%', m = mixed(), b = byFloor(r); $('sum').textContent = `容積率 ${pc(r.gfa)}（上限 ${fmt(S.far)}%${m ? `＝${m}の按分` : ''}）　${r.floors}階${b ? `（${b}${st.op === 'twin' ? '、2棟の計' : ''}）` : ''}・${fmt(r.floors * st.fh, 1)}m　建蔽率 ${pc(r.foot)}`; }
+// 容積率を使い切る案を知らせる。上限は外さず、上限の99%以上まで使えた案だけを挙げる
+function tellFull(c) {
+  const t = $('fullO'), box = $('fullL'), a = c.ops.slice().sort((x, y) => x.rest - y.rest || x.r.floors - y.r.floors), ok = a.filter(q => q.full), near = a.find(q => !q.bad); box.textContent = '';
+  const n = ok.length, all = Object.keys(OPS).length, max = a.length ? fmt(a[0].max) : '';
+  t.textContent = c.left < 0 ? 'この環境では、裏で案を計算できません。' : c.left ? `調べています（${all - c.left} / ${all} 案）${n ? `　いま ${n}案` : ''}` : n ? `${all}案のうち ${n}案が、上限の ${max}㎡ をほぼ使い切ります（99%以上）。${ok.every(q => q.slant || q.j.mode === 'slant') ? 'どれも斜線制限のままで使い切れます。' : ok.some(q => q.slant || q.j.mode === 'slant') ? '斜線制限のままで足りる案もあります。' : 'どれも天空率を使ったときだけです。'}` : near ? `使い切る案はありません。いちばん近いのは「${OPS[near.j.op][0]}」で、あと ${fmt(near.rest)}㎡ 残ります。` : '建てられる案がありません。';
+  const show = ok.length ? ok : !c.left && near ? [near] : [];
+  show.forEach(q => { const b = document.createElement('button'), on = q.j.op === st.op && q.j.mode === st.mode; b.innerHTML = `<b>${OPS[q.j.op][0]}${on ? '（いまの形）' : ''}</b><span>${q.r.floors}階　${fmt(q.r.gfa)}㎡　${fmt(q.far)}%　${q.rest < 1 ? '残りなし' : `残り ${fmt(q.rest)}㎡`}<br>${q.j.mode === 'sky' ? q.slant ? '天空率（斜線制限でも可）' : '天空率が必要' : '斜線制限'}</span>`; b.setAttribute('aria-pressed', on); b.onclick = () => { push(); Object.assign(st, {op: q.j.op, mode: q.j.mode}); change(); $('desk').scrollIntoView({block: 'start'}); }; box.append(b); });
+}
+let formT = 0; // 続けて条件を動かしている間は待つ
+function lookFull() { clearTimeout(formT); formT = setTimeout(() => { if (!busy && out) { vw.VIEW.cards.forms(); tellFull(vw.VIEW.cards); } }, 900); }
 function panels(r, cnt, phases, N) {
   const S = out.S, ca = S.u * S.u, pc = v => fmt(v / S.A * 100) + '%';
   $('gfa').textContent = fmt(r.gfa); $('gu').textContent = '㎡'; sumLine();
@@ -420,7 +432,7 @@ function panels(r, cnt, phases, N) {
 // ---------- 画面の切り替え ----------
 const checks = () => out && out.check && out.check[st.mode] || [];
 let last = null, ptr = null;
-const store = createStore(V, () => localStorage), vw = createViews({OPS, store, opened, keep, shelf: k => shelf(k), V, map, fmt, RULE, st: () => st, out: () => out, last: () => last, input, worker, check: checks, apply: o => { push(); Object.assign(st, o); change(); }});
+const store = createStore(V, () => localStorage), vw = createViews({OPS, full: c => tellFull(c), store, opened, keep, shelf: k => shelf(k), V, map, fmt, RULE, st: () => st, out: () => out, last: () => last, input, worker, check: checks, apply: o => { push(); Object.assign(st, o); change(); }});
 function view1(v, quiet) {
   st.view = v; vw.setCur(v); $('desk').dataset.view = v; document.querySelectorAll('#views [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); if (okGL) ren.domElement.hidden = v !== 'box'; $('flat').hidden = v === 'box' || v === 'cards'; $('cards').hidden = v !== 'cards'; anim = null; $('say').textContent = '';
   if (v === 'cards') shelf(); vw.fit(); if (!quiet) { save(); show(); }

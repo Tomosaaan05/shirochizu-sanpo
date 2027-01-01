@@ -203,21 +203,37 @@ function createViews(A) {
   };
 
   // ---------- くらべる：候補を裏で計算して並べる ----------
+  // 上限まであと何㎡か。上限の99%以上なら使い切りとみなす（箱と階の単位でしか積めないため）
+  function use(o, m) { const max = o.S.A * o.S.far / 100, rest = r => Math.max(0, max - r.gfa), full = r => !!r && r.gfa >= max * .99, ok = k => !(o.check && o.check[k] || []).some(q => !q.ok); return {max, rest: rest(o[m]), full: full(o[m]) && ok(m), bad: !ok(m), slant: m === 'sky' && full(o.slant) && ok('slant')}; }
+  const KEYS = ['pts', 'edges', 'north', 'zone', 'far', 'bcr', 'abs', 'kodo', 'shade', 'plane', 'lat', 'fh', 'plate'];
   const cards = {
-    list: [], jobs: [], ops: [],
+    list: [], ops: [], grid: {turn: 0, jobs: []}, form: {turn: 0, jobs: []}, left: 0,
     prep() {
-      const st = A.st(), {sbRoad, sbSide, shape, mode, ...rest} = A.input(), key = JSON.stringify(['pts', 'edges', 'north', 'zone', 'far', 'bcr', 'abs', 'kodo', 'shade', 'plane', 'lat', 'fh', 'plate', 'opP', 'opJ'].map(k => rest[k])); this.mark(); if (key === this.key) return; this.key = key; this.stop(); this.list = []; this.ops = []; $('grid').textContent = $('ops').textContent = '';
-      const R = [...new Set([0, 1, 2, 3, 4, sbRoad])], D = [...new Set([sbSide, .5, 1])], q = []; for (const a of R) for (const b of D) for (const s of ['low', 'tall']) if (s === 'low' || b === sbSide) q.push({sbRoad: a, sbSide: b, shape: s}); for (const k of Object.keys(A.OPS).reverse()) q.unshift({sbRoad, sbSide, shape, op: k}); const total = q.length; let left = total, turn = this.turn = (this.turn || 0) + 1;
-      const next = W => { if (turn !== this.turn) return W.terminate(); const j = q.shift(); if (!j) return W.terminate(); W.onmessage = e => { if (turn !== this.turn) return; left--; this.take(j, e.data, st); $('cardsO').textContent = left ? `${total - left} / ${total} 通りを計算` : `${total}通りを計算し、違う形 ${this.list.length}案`; next(W); }; W.postMessage({...A.input(), op: '', ...j}); };
-      $('cardsO').textContent = '計算しています'; try { for (let i = 0; i < Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)); i++) { const W = A.worker(); this.jobs.push(W); next(W); } } catch (e) { $('cardsO').textContent = 'この環境では候補を裏で計算できません'; }
+      const st = A.st(), {sbRoad, sbSide, shape, mode, ...rest} = A.input(), key = JSON.stringify(KEYS.map(k => rest[k])); this.forms(); this.mark(); if (key === this.key) return; this.key = key; this.list = []; $('grid').textContent = '';
+      const R = [...new Set([0, 1, 2, 3, 4, sbRoad])], D = [...new Set([sbSide, .5, 1])], q = []; for (const a of R) for (const b of D) for (const s of ['low', 'tall']) if (s === 'low' || b === sbSide) q.push({sbRoad: a, sbSide: b, shape: s}); const total = q.length;
+      this.halt(this.grid); $('cardsO').textContent = '計算しています'; this.after = () => this.pool(this.grid, q, 2, (j, o, left) => { this.take(j, o, st); $('cardsO').textContent = left ? `${total - left} / ${total} 通りを計算` : `${total}通りを計算し、違う形 ${this.list.length}案`; }, () => { $('cardsO').textContent = 'この環境では候補を裏で計算できません'; }); if (this.left <= 0) this.go();
     },
-    stop() { this.turn = (this.turn || 0) + 1; this.jobs.forEach(j => j.terminate()); this.jobs = []; },
-    take(j, o, st) { if (o.error) return; if (j.op !== undefined) return this.addOp(j, o); for (const m of ['slant', 'sky']) { const r = o[m]; if (!r) continue; const id = r.gfa + ':' + r.floors + ':' + r.foot; if (this.list.some(q => q.id === id)) continue; const it = {id, j: {...j, mode: m}, r, S: o.S, far: r.gfa / o.S.A * 100, bad: (o.check && o.check[m] || []).some(q => !q.ok)}; it.el = this.card(it); this.list.push(it); } this.sort(); },
+    go() { const f = this.after; this.after = null; if (f) f(); }, // 後退を変えた案は、形の操作が終わってから
+    // 形の操作の7案。箱の画面にいる間も裏で計算し、容積率を使い切る案を知らせる
+    formsKey: inp => JSON.stringify([...KEYS, 'opP', 'opJ', 'sbRoad', 'sbSide', 'shape'].map(k => inp[k])),
+    forms() {
+      const inp = A.input(), key = this.formsKey(inp); if (key === this.formKey) return; this.formKey = key; this.ops = []; $('ops').textContent = ''; const K = Object.keys(A.OPS); this.left = K.length; A.full(this);
+      const {sbRoad, sbSide, shape} = inp; this.pool(this.form, K.map(op => ({sbRoad, sbSide, shape, op})), 2, (j, o, left) => { this.left = left; if (!o.error) this.addOp(j, o); $('opsO').textContent = left ? `${K.length - left} / ${K.length} 案` : '押すと、その形が箱・空・影・断面に入ります。低層の階数や出入りの限度は「建て方」で変えられます。'; A.full(this); if (!left) this.go(); }, () => { this.left = -1; A.full(this); this.go(); });
+    },
+    pool(p, q, max, got, fail) {
+      this.halt(p); const turn = p.turn; let left = q.length; const inp = A.input();
+      const next = W => { if (turn !== p.turn) return W.terminate(); const j = q.shift(); if (!j) return W.terminate(); W.onmessage = e => { if (turn !== p.turn) return; left--; got(j, e.data, left); next(W); }; W.postMessage({...inp, op: '', ...j}); };
+      try { for (let i = 0; i < Math.min(max, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)); i++) { const W = A.worker(); p.jobs.push(W); next(W); } } catch (e) { fail(); }
+    },
+    halt(p) { p.turn++; p.jobs.forEach(j => j.terminate()); p.jobs = []; },
+    // 条件が変わったら、古い条件の計算を止めて、古い案を消す
+    stale() { if (!this.formKey || this.formsKey(A.input()) === this.formKey) return; this.halt(this.form); this.formKey = null; this.ops = []; $('ops').textContent = ''; $('fullL').textContent = ''; $('fullO').textContent = '条件が変わったので、調べ直します。'; },
+    take(j, o, st) { if (o.error) return; for (const m of ['slant', 'sky']) { const r = o[m]; if (!r) continue; const id = r.gfa + ':' + r.floors + ':' + r.foot; if (this.list.some(q => q.id === id)) continue; const it = {id, j: {...j, mode: m}, r, S: o.S, far: r.gfa / o.S.A * 100, bad: (o.check && o.check[m] || []).some(q => !q.ok)}; it.el = this.card(it); this.list.push(it); } this.sort(); },
     // 形の操作は、天空率と斜線制限のうち広く建つ方を並べる。高く伸ばす案だけは階数で選ぶ
     addOp(j, o) {
-      const by = j.op === 'high' ? 'floors' : 'gfa', m = o.sky && (!o.slant || o.sky[by] >= o.slant[by]) ? 'sky' : 'slant', r = o[m]; if (!r) return; const A0 = o.S.A, it = {j: {...j, mode: m}, r, S: o.S, far: r.gfa / A0 * 100}; it.el = this.card(it);
-      const top = r.H.reduce((n, v) => n + (v >= Math.ceil(r.floors * .7) ? 1 : 0), 0) * o.S.u * o.S.u; it.el.querySelector('b').textContent = A.OPS[j.op][0]; it.el.querySelector('span').innerHTML = `${r.floors}階　${fmt(r.gfa)}㎡　${fmt(it.far)}%<br>${j.op ? `基準階 ${fmt(r.std)}㎡` : `上の階 ${fmt(top)}㎡`}${j.op === 'twin' ? '×2' : ''}　${m === 'sky' ? '天空率' : '斜線制限'}`; this.ops.push(it);
-      const K = Object.keys(A.OPS); this.ops.sort((a, b) => K.indexOf(a.j.op) - K.indexOf(b.j.op)).forEach(q => $('ops').append(q.el)); this.mark(); $('opsO').textContent = this.ops.length < K.length ? `${this.ops.length} / ${K.length} 案` : '押すと、その形が箱・空・影・断面に入ります。低層の階数や出入りの限度は「建て方」で変えられます。';
+      const by = j.op === 'high' ? 'floors' : 'gfa', m = o.sky && (!o.slant || o.sky[by] >= o.slant[by]) ? 'sky' : 'slant', r = o[m]; if (!r) return; const A0 = o.S.A, it = {j: {...j, mode: m}, r, S: o.S, far: r.gfa / A0 * 100, ...use(o, m)}; it.el = this.card(it);
+      const top = r.H.reduce((n, v) => n + (v >= Math.ceil(r.floors * .7) ? 1 : 0), 0) * o.S.u * o.S.u; it.el.querySelector('b').textContent = A.OPS[j.op][0]; it.el.querySelector('span').innerHTML = `${r.floors}階　${fmt(r.gfa)}㎡　${fmt(it.far)}%<br>${j.op ? `基準階 ${fmt(r.std)}㎡` : `上の階 ${fmt(top)}㎡`}${j.op === 'twin' ? '×2' : ''}　${m === 'sky' ? '天空率' : '斜線制限'}<br>${it.bad ? '検算 要確認' : it.full ? '<em>容積率を使い切る</em>' : `容積率 あと${fmt(it.rest)}㎡`}`; this.ops.push(it);
+      const K = Object.keys(A.OPS); this.ops.sort((a, b) => K.indexOf(a.j.op) - K.indexOf(b.j.op)).forEach(q => $('ops').append(q.el)); this.mark();
     },
     card(it) {
       const b = document.createElement('button'), k = document.createElement('canvas'), W = 170, H = 190; k.width = W * 2; k.height = H * 2; b.append(k); b.insertAdjacentHTML('beforeend', `<b>${it.r.floors}階　${fmt(it.r.gfa)}㎡</b><span>${it.j.mode === 'sky' ? '天空率' : '斜線制限'}　${fmt(it.far)}%<br>後退 道路${it.j.sbRoad}m 隣地${it.j.sbSide}m</span>`);
