@@ -2,9 +2,9 @@
 {
 const $ = id => document.getElementById(id), V = window.Volume, fmt = (n, d = 0) => n.toLocaleString('ja-JP', {maximumFractionDigits: d, minimumFractionDigits: d});
 const RULE = {setback: ['壁面の後退', '#b4b4b4'], abs: ['絶対高さ', '#f0008c'], road: ['道路斜線', '#f00000'], side: ['隣地斜線', '#1a2fe0'], north: ['北側斜線', '#ffe000'], kodo: ['高度地区', '#ff8a00'],
-  sky: ['天空率', '#00aeef'], shade: ['日影規制', '#7a1fd6'], bcr: ['建蔽率', '#9be000'], slim: ['塔状比 6', '#7d7d7d'], far: ['容積率', '#009a00'], op: ['形の操作', '#c8b48c']};
+  sky: ['天空率', '#00aeef'], shade: ['日影規制', '#7a1fd6'], bcr: ['建蔽率', '#9be000'], slim: ['塔状比 6', '#7d7d7d'], far: ['容積率', '#009a00'], op: ['形の操作', '#c8b48c'], void: ['足元の抜け', '#9fc4c4']};
 // 形の操作：名前と、何をして何が得られるか
-const OPS = {'': ['自由に積む', '規定に触れない所まで、箱を一つずつ積みます。いちばん入りますが、階ごとに形が変わります。'], plate: ['基準階を積む', '全部の階を同じ平面にします。オフィスや住宅の基準階向きです。'], podium: ['低層＋基準階', '足元を敷地いっぱいに広げ、上に基準階を積みます。店やロビーを下に置く形です。'], high: ['細くして高く', '平面を絞って空を空け、階数をいちばん伸ばします。'], step: ['途中で一度絞る', '上の方だけ道路や隣から引いて、もう少し上へ伸ばします。'], jog: ['出入りを限度まで', '基準階のまわりに、決めた幅まで床の出っぱりと引っ込みを許します。'], twin: ['二棟に割る', '間を空けて二棟にし、隙間から空を見せます。']};
+const OPS = {'': ['自由に積む', '規定に触れない所まで、箱を一つずつ積みます。いちばん入りますが、階ごとに形が変わります。'], plate: ['基準階を積む', '全部の階を同じ平面にします。オフィスや住宅の基準階向きです。'], podium: ['低層＋基準階', '足元を敷地いっぱいに広げ、上に基準階を積みます。店やロビーを下に置く形です。'], high: ['細くして高く', '平面を絞って空を空け、階数をいちばん伸ばします。'], step: ['途中で一度絞る', '上の方だけ道路や隣から引いて、もう少し上へ伸ばします。'], jog: ['出入りを限度まで', '基準階のまわりに、決めた幅まで床の出っぱりと引っ込みを許します。'], twin: ['二棟に割る', '間を空けて二棟にし、隙間から空を見せます。'], shift: ['層をずらす', 'ほぼ同じ大きさの層を、決めた幅まで横にずらして積みます。張り出しの下は空きます。'], lift: ['足元を抜く（ピロティ）', '平面の約4分の1のコアだけを地面に下ろし、足元を抜いて建物を持ち上げます。抜けた所から空が見えます。']};
 const R = (w, r = 0) => ({road: r ? 1 : 0, w: w || 6});
 const SITES = {
   std: {pts: [[0, 0], [14, 0], [14, 14], [0, 14]], edges: [R(11, 1), R(), R(), R()]},
@@ -14,7 +14,7 @@ const SITES = {
   wide: {pts: [[0, 0], [36, 0], [36, 28], [0, 28]], edges: [R(12, 1), R(), R(), R()]}
 };
 const copy = o => JSON.parse(JSON.stringify(o));
-const DEF = {...copy(SITES.std), north: 15, zone: 'shogyo', far: 700, bcr: 80, abs: 0, kodo: '', shade: '', plane: 4, lat: 35.7, geo: null, px: 'auto', fh: 3.5, sbRoad: 0, sbSide: .5, plate: 60, shape: 'low', op: '', opP: 0, opJ: 1, mode: 'sky', anim: 'cut', hour: 12, view: 'box', cut: null, cutY: null, cutDir: 'y', quest: ''};
+const DEF = {...copy(SITES.std), north: 15, zone: 'shogyo', far: 700, bcr: 80, abs: 0, kodo: '', shade: '', plane: 4, lat: 35.7, geo: null, px: 'auto', fh: 3.5, sbRoad: 0, sbSide: .5, plate: 60, shape: 'low', op: '', opP: 0, opJ: 1, opL: 0, mode: 'sky', anim: 'cut', hour: 12, view: 'box', cut: null, cutY: null, cutDir: 'y', quest: ''};
 let st = copy(DEF), sel = 0, selV = -1, undo = [], out = null, cage = false;
 const NUM = {far: [50, 1300], bcr: [30, 100], abs: [0, 200], sbRoad: [0, 20], sbSide: [0, 20], fh: [2.5, 6], plate: [20, 1000], lat: [24, 46], opJ: [.5, 6]};
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -173,7 +173,7 @@ $('preset').onchange = ev => { if (!ev.target.value) return; push(); const s = c
 
 // ---------- 入力 ----------
 $('op').innerHTML = Object.entries(OPS).map(([k, z]) => `<option value="${k}">${z[0]}</option>`).join('');
-$('op').onchange = ev => { push(); st.op = ev.target.value; change(); }; $('opP').onchange = ev => { push(); st.opP = +ev.target.value; change(); };
+$('op').onchange = ev => { push(); st.op = ev.target.value; change(); }; for (const k of ['opP', 'opL']) $(k).onchange = ev => { push(); st[k] = +ev.target.value; change(); };
 $('zone').innerHTML = Object.entries(V.ZONES).map(([k, z]) => `<option value="${k}">${z.name}</option>`).join('');
 $('zone').onchange = ev => { push(); const z = V.ZONES[ev.target.value]; Object.assign(st, {zoneAuto: 0, zone: ev.target.value, far: z.far, bcr: z.bcr, abs: z.abs, shade: z.shade, plane: z.plane, kodo: ''}); change(); };
 $('useZone').onclick = () => { push(); useZone(); };
@@ -189,14 +189,14 @@ pick('mSlant', 'mode', 'slant'); pick('mSky', 'mode', 'sky'); pick('aCut', 'anim
 for (const [i, f] of [['zi', 1.25], ['zo', .8]]) $(i).onclick = () => { zoom = Math.min(5, Math.max(.4, zoom * f)); const h = cam.top / f; if (h < 1) return; cam.top = h; cam.bottom = -h; cam.right = h * asp; cam.left = -h * asp; cam.updateProjectionMatrix(); draw(); };
 $('play').onclick = () => show(true); $('cage').onclick = () => { cage = !cage; sync(); if (cageObj) cageObj.visible = cage; draw(); };
 function sync() {
-  for (const k of [...Object.keys(NUM), 'zone', 'kodo', 'shade', 'plane', 'px', 'op', 'opP', 'north', 'hour']) $(k).value = st[k];
+  for (const k of [...Object.keys(NUM), 'zone', 'kodo', 'shade', 'plane', 'px', 'op', 'opP', 'opL', 'north', 'hour']) $(k).value = st[k];
   $('northO').textContent = st.north + '°';
   for (const [i, k, v] of [['mSlant', 'mode', 'slant'], ['mSky', 'mode', 'sky'], ['aCut', 'anim', 'cut'], ['aPile', 'anim', 'pile'], ['sLow', 'shape', 'low'], ['sTall', 'shape', 'tall'], ['cutYdir', 'cutDir', 'y'], ['cutXdir', 'cutDir', 'x']]) $(i).setAttribute('aria-pressed', st[k] === v);
   $('cage').setAttribute('aria-pressed', cage); $('undo').disabled = !undo.length; $('delV').disabled = selV < 0 || st.pts.length < 4;
   const g = !!st.geo; $('north').disabled = $('lat').disabled = g; $('northO').textContent = g ? '地図に合わせています' : st.north + '°'; site.classList.toggle('geo', g); $('desk').classList.toggle('geo', g); $('off').hidden = $('here').hidden = $('toRoad').hidden = !g;
   $('est').textContent = st.edges.some(e => e.road && e.est) ? '道路の幅員は地図の道路縁から測った目安です。実際の幅員は自治体の道路台帳で確かめてください。' : '';
   if (draft && draft.length) $('undo').disabled = false;
-  $('opN').textContent = OPS[st.op][1]; $('opPw').hidden = st.op !== 'podium'; $('opJw').hidden = st.op !== 'jog'; $('shapeW').hidden = $('shapeO').hidden = !!st.op;
+  $('opN').textContent = OPS[st.op][1]; $('opPw').hidden = st.op !== 'podium' && st.op !== 'lift'; $('opPt').textContent = st.op === 'lift' ? '抜く階数' : '低層の階数'; $('opJw').hidden = st.op !== 'jog' && st.op !== 'shift'; $('opJt').textContent = st.op === 'shift' ? '層ごとのずれの限度 m' : '出入りの限度 m'; $('opLw').hidden = st.op !== 'shift'; $('shapeW').hidden = $('shapeO').hidden = !!st.op;
   drawPlan(); dims();
 }
 const save = () => { try { localStorage.setItem('volume1', JSON.stringify(st)); } catch (e) {} };
@@ -241,7 +241,7 @@ const worker = () => { const u = URL.createObjectURL(new Blob([`(${VolumeEngine}
 const input = () => ({...copy(st), cell: V.autoCell(Math.abs(V.area(st.pts)))});
 function run() {
   $('err').textContent = ''; const id = ++turn, inp = input(); if (job) { job.terminate(); job = null; }
-  const done = r => { if (id !== turn) return; job = null; busy = false; delete document.body.dataset.busy; if (r.error) fail(r.error); else { out = r; out.inp = inp; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else { show(); strip(); shelve(); opening(); lookFull(); if (wantSave) { wantSave = false; vw.receipt.open(); } } } };
+  const done = r => { if (id !== turn) return; job = null; busy = false; delete document.body.dataset.busy; if (r.error) fail(r.error); else { out = r; out.inp = inp; for (const m of ['slant', 'sky']) if (out[m]) { const w = out[m]; if (w.gap) w.H.gap = w.gap; w.reason = (k, f) => f > 90 ? 'far' : V.WHY[w.why[k * 90 + f - 1]]; } if (!out.slant && !out.sky) fail('後退や高さの条件が厳しく、建てられる箱がありません'); else { show(); strip(); shelve(); opening(); lookFull(); if (wantSave) { wantSave = false; vw.receipt.open(); } } } };
   if (!inp.edges.some(e => e.road)) return fail('道路に接する辺を選び、「隣地」を押して「道路」に変えてください');
   const local = () => { try { const r = V.plain(inp); r.check = {slant: checkVolume(V, inp, r, 'slant'), sky: checkVolume(V, inp, r, 'sky')}; done(r); } catch (e) { done({error: e.message}); } };
   try {
@@ -283,14 +283,14 @@ function aim() {
 const poly = (p, y, mat) => { const g = new THREE.ShapeGeometry(new THREE.Shape(p.map(q => new THREE.Vector2(q[0], q[1])))); g.rotateX(-Math.PI / 2); g.translate(0, y, 0); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m; };
 const line = (p, y, color, loop) => new (loop ? THREE.LineLoop : THREE.Line)(new THREE.BufferGeometry().setFromPoints(p.map(q => new THREE.Vector3(q[0], y, -q[1]))), new THREE.LineBasicMaterial({color}));
 
-const ORDER = ['setback', 'abs', 'road', 'side', 'north', 'kodo', 'sky', 'shade', 'bcr', 'slim', 'far', 'op'];
+const ORDER = ['setback', 'abs', 'road', 'side', 'north', 'kodo', 'sky', 'shade', 'bcr', 'slim', 'far', 'op', 'void'];
 // 画面に出ている形を覚えておき、次の形との差だけを動かす。全部を積み直すのは、敷地を替えたときと「もう一度」だけ
 let shown = null;
 const snap = r => ({S: out.S, H: r.H, fh: st.fh, mode: r === out.slant ? 'slant' : 'sky'});
 function before(o, S) { // 前の形の階数を、いまの升目の位置で読む
-  if (!o) return null; const a = S.th - o.S.th, c = Math.cos(a), s = Math.sin(a); return S.cells.map(q => { const x = q.x * c - q.y * s, y = q.x * s + q.y * c, i = Math.floor((x - o.S.ox) / o.S.u), j = Math.floor((y - o.S.oy) / o.S.u), k = i < 0 || j < 0 || i >= o.S.nx || j >= o.S.ny ? -1 : o.S.idx[j * o.S.nx + i]; return k < 0 ? 0 : Math.round(o.H[k] * o.fh / st.fh); });
+  if (!o) return null; const a = S.th - o.S.th, c = Math.cos(a), s = Math.sin(a); return S.cells.map(q => { const x = q.x * c - q.y * s, y = q.x * s + q.y * c, i = Math.floor((x - o.S.ox) / o.S.u), j = Math.floor((y - o.S.oy) / o.S.u), k = i < 0 || j < 0 || i >= o.S.nx || j >= o.S.ny ? -1 : o.S.idx[j * o.S.nx + i]; return k; }).reduce((H, k, n) => { if (k < 0) return H; H[n] = Math.round(o.H[k] * o.fh / st.fh); if (H.gap) for (let f = 1; f <= H[n]; f++) if (!V.has(o.H, k, Math.max(1, Math.min(o.H[k], Math.round(f * st.fh / o.fh))))) H.gap[n * 90 + f - 1] = 1; return H; }, Object.assign(new Uint8Array(S.cells.length), o.H.gap ? {gap: new Uint8Array(S.cells.length * 90)} : {}));
 }
-function tally(r, N) { const cnt = {}; out.S.cells.forEach((c, k) => { for (let f = r.H[k] + 1; f <= N; f++) { const w = r.reason(k, f); cnt[w] = (cnt[w] || 0) + 1; } }); return {cnt, phases: ORDER.filter(k => cnt[k])}; }
+function tally(r, N) { const cnt = {}; out.S.cells.forEach((c, k) => { for (let f = r.H.gap ? 1 : r.H[k] + 1; f <= N; f++) { if (V.has(r.H, k, f)) continue; const w = r.reason(k, f); cnt[w] = (cnt[w] || 0) + 1; } }); return {cnt, phases: ORDER.filter(k => cnt[k])}; }
 function show(again) {
   if (!out) return;
   const S = out.S, r = out[st.mode], fh = st.fh, u = S.u;
@@ -347,10 +347,10 @@ function makeCage(S, top) {
 const PH = .72, BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], coarse = matchMedia('(pointer: coarse)').matches;
 // old があれば、前の形から消える箱・残る箱・足す箱に分ける。なければ敷地いっぱいの塊から消すか、下から積む
 function boxes(S, r, N, phases, old) {
-  const cut = st.anim === 'cut', u = S.u, fh = st.fh, keep = old ? r.H.map ? Array.from(r.H, (h, k) => Math.min(h, old[k])) : old : r.H;
-  const at = (i, j, f) => { const k = i < 0 || j < 0 || i >= S.nx || j >= S.ny ? -1 : S.idx[j * S.nx + i]; return k >= 0 && keep[k] >= f; };
-  const buried = (c, k, f) => (old || cut) && keep[k] > f && at(c.i - 1, c.j, f) && at(c.i + 1, c.j, f) && at(c.i, c.j - 1, f) && at(c.i, c.j + 1, f), top = k => old ? Math.max(r.H[k], old[k]) : cut ? N : r.H[k];
-  let floors = 0, gone = 0, come = 0, hi = 0, lo = 1e3; S.cells.forEach((c, k) => { for (let f = 1; f <= top(k); f++) if (!buried(c, k, f)) floors++; if (old) { if (old[k] > r.H[k]) { gone += old[k] - r.H[k]; hi = Math.max(hi, old[k]); } if (old[k] < r.H[k]) { come += r.H[k] - old[k]; lo = Math.min(lo, old[k] + 1); } } });
+  const cut = st.anim === 'cut', u = S.u, fh = st.fh, now = (k, f) => V.has(r.H, k, f), was = (k, f) => old ? V.has(old, k, f) : cut, keep = old ? (k, f) => now(k, f) && was(k, f) : now;
+  const at = (i, j, f) => { const k = i < 0 || j < 0 || i >= S.nx || j >= S.ny ? -1 : S.idx[j * S.nx + i]; return k >= 0 && keep(k, f); };
+  const buried = (c, k, f) => (old || cut) && keep(k, f) && keep(k, f + 1) && (f === 1 || keep(k, f - 1)) && at(c.i - 1, c.j, f) && at(c.i + 1, c.j, f) && at(c.i, c.j - 1, f) && at(c.i, c.j + 1, f), top = k => old ? Math.max(r.H[k], old[k]) : cut ? N : r.H[k], skip = (c, k, f) => !now(k, f) && !was(k, f) || buried(c, k, f);
+  let floors = 0, gone = 0, come = 0, hi = 0, lo = 1e3; S.cells.forEach((c, k) => { for (let f = 1; f <= top(k); f++) { if (!skip(c, k, f)) floors++; if (old) { const a = now(k, f), b = was(k, f); if (b && !a) { gone++; hi = Math.max(hi, f); } if (a && !b) { come++; lo = Math.min(lo, f); } } } });
   const budget = st.px === 'auto' ? coarse ? 9e4 : 26e4 : coarse ? 25e4 : 9e5, want = st.px === 'auto' ? .25 : +st.px, total = n => floors * n * n * Math.max(1, Math.round(fh / u * n));
   let n = Math.max(1, Math.round(u / want)); while (n > 1 && total(n) > budget) n--;
   const m = Math.max(1, Math.round(fh / u * n)), px = u / n, ph = fh / m, count = floors * n * n * m, pos = new Float32Array(count * 3), mot = new Float32Array(count * 2), col = new Uint8Array(count * 3);
@@ -359,7 +359,7 @@ function boxes(S, r, N, phases, old) {
   const T0 = old ? .05 : .45, row = old ? Math.min(.05, .55 / Math.max(1, hi)) : Math.min(.03, .34 / N), wipe = (f, x) => (( old ? hi : N) - f) * row + Math.abs(x - mx) / half * .16, T1 = gone ? T0 + hi * row * .6 + .2 : T0, base = old ? lo : 1, high = Math.max(1, r.floors - base + 1), per = Math.min(old ? .09 : .2, (old ? .9 : 2.6) / high);
   let q = 0, end = T0;
   S.cells.forEach((c, k) => { const H = r.H[k], stop = r.reason(k, H + 1), bit = Math.abs(Math.sin(c.i * 12.9 + c.j * 78.2) * 43758.5) % 1;
-    for (let f = 1; f <= top(k); f++) { if (buried(c, k, f)) continue; const why = f > H ? r.reason(k, f) : '', drop = !why && (old ? f > old[k] : !cut);
+    for (let f = 1; f <= top(k); f++) { if (skip(c, k, f)) continue; const why = now(k, f) ? '' : r.reason(k, f), drop = !why && (old ? !was(k, f) : !cut);
       const t = why ? T0 + (old ? 0 : phases.indexOf(why) * PH) + wipe(f, c.x) : drop ? T1 + .34 + (f - base) * per + bit * .22 : 0, kind = why ? 1 : drop ? 2 : 0; if (kind) end = Math.max(end, t + .3);
       for (let l = 0; l < m; l++) for (let b = 0; b < n; b++) for (let a = 0; a < n; a++, q++) {
         const x = c.x - u / 2 + (a + .5) * px, y = c.y - u / 2 + (b + .5) * px, z = (f - 1) * fh + (l + .5) * ph, I = c.i * n + a, J = c.j * n + b, L = (f - 1) * m + l, r1 = Math.random();
@@ -397,7 +397,7 @@ function tick(now) {
 // 上限が按分で決まっているときは、元の容積率も並べる（611% のような半端な数字だけだと、外れて見える）
 const mixed = () => found && found.mix && found.far === st.far && out && Math.abs(out.S.far - st.far) < .5 ? found.mix : '';
 // 同じ広さの階をまとめる：332㎡×7階＋312㎡×9階
-function byFloor(r) { const a = [], ca = out.S.u * out.S.u; for (let f = 1; f <= r.floors; f++) { const v = r.H.reduce((n, h) => n + (h >= f ? 1 : 0), 0) * ca, z = a[a.length - 1]; if (z && Math.abs(z[0] - v) < .01) z[1]++; else a.push([v, 1]); } return a.length > 3 ? '' : a.map(([v, n]) => `${fmt(v)}㎡×${n}階`).join('＋'); }
+function byFloor(r) { const a = [], ca = out.S.u * out.S.u; for (let f = 1; f <= r.floors; f++) { const v = r.H.reduce((n, h, k) => n + (V.has(r.H, k, f) ? 1 : 0), 0) * ca, z = a[a.length - 1]; if (z && Math.abs(z[0] - v) < .01) z[1]++; else a.push([v, 1]); } return a.length > 3 ? '' : a.map(([v, n]) => `${fmt(v)}㎡×${n}階`).join('＋'); }
 function sumLine() { const r = out && out[st.mode]; if (!r || (st.view !== 'box' && st.view)) return; const S = out.S, pc = v => fmt(v / S.A * 100) + '%', m = mixed(), b = byFloor(r); $('sum').textContent = `容積率 ${pc(r.gfa)}（上限 ${fmt(S.far)}%${m ? `＝${m}の按分` : ''}）　${r.floors}階${b ? `（${b}${st.op === 'twin' ? '、2棟の計' : ''}）` : ''}・${fmt(r.floors * st.fh, 1)}m　建蔽率 ${pc(r.foot)}`; }
 // 容積率を使い切る案を知らせる。上限は外さず、上限の99%以上まで使えた案だけを挙げる
 function tellFull(c) {
@@ -419,7 +419,7 @@ function panels(r, cnt, phases, N) {
   $('verdict').textContent = part + (tie ? `どちらでも延床はほぼ同じです。${S.A * S.far / 100 - Math.max(ga, gb) < S.A * .05 ? '容積率を使い切れているので、違いは建物の形に出ます。' : ''}` : gb > ga ? `天空率を使うと、延床が ${fmt(gb - ga)}㎡ 増えます。` : `ここで探した形の中では、斜線制限の方が ${fmt(ga - gb)}㎡ 大きくなりました。天空率でも形を工夫すれば、同じかそれ以上を狙える場合があります。`);
   const max = Math.max(1, ...phases.map(k => cnt[k]));
   $('cut').innerHTML = phases.map(k => `<div><span>${RULE[k][0]}</span><i style="width:${Math.max(.5, cnt[k] / max * 100)}%;background:${RULE[k][1]}"></i><b>${fmt(cnt[k] * ca)}㎡</b></div>`).join('') + `<p class="note" style="margin-top:8px">敷地いっぱいに${N}階まで積んだ箱を、上の行から順にふるい落とした床面積です。残った箱の色は、そこから上を止めた規定を表します。</p>`;
-  const fl = []; for (let f = r.floors; f > 0; f--) { let n = 0; r.H.forEach(v => { if (v >= f) n++; }); fl.push([f, n * ca]); } const fm = Math.max(...fl.map(q => q[1]));
+  const fl = []; for (let f = r.floors; f > 0; f--) { let n = 0; r.H.forEach((v, k) => { if (V.has(r.H, k, f)) n++; }); fl.push([f, n * ca]); } const fm = Math.max(...fl.map(q => q[1]));
   $('fl').innerHTML = fl.map(([f, v]) => `<div><span>${f}階</span><i style="width:${v / fm * 100}%"></i><b>${fmt(v)}㎡</b></div>`).join('');
   const s = [`敷地 ${fmt(S.A, 1)}㎡、容積率の上限は ${fmt(S.far)}%${S.farRoad < st.far ? `（前面道路 ${S.W}m で決まる）` : mixed() ? `（${mixed()}の地域を面積で按分）` : '（指定容積率で決まる）'}、道路斜線の適用距離は ${S.L}m。`];
   if (r.sky && r.sky.length) { const m = r.sky.slice().sort((p, q) => p.plan - p.conf - q.plan + q.conf)[0]; s.push(`天空率が最も厳しい点は${m.road ? '道路の反対側' : '隣地側'}で、計画 ${fmt(m.plan * 100, 2)}% に対し適合建築物 ${fmt(m.conf * 100, 2)}%。`); }

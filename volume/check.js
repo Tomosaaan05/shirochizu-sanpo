@@ -6,7 +6,7 @@ function checkVolume(V, inp, o, mode) {
   // 角がすべて敷地の内側にあり、後退線を越えない
   add('後退線', on.every(q => q.cor.every(p => V.inside(P, c1(p[0], q.c.x), c1(p[1], q.c.y)) && E.every(e => V.segDist(e.a, e.b, p[0], p[1]) >= e.sb - .007))), '箱がすべて後退線の内側');
   function c1(v, m) { return v + Math.sign(m - v) * .007; }
-  const foot = on.length * u * u, gfa = r.H.reduce((a, b) => a + b, 0) * u * u;
+  const foot = on.length * u * u, gfa = V.volume(r.H) * u * u;
   add('建蔽率', foot <= A * inp.bcr / 100 + E3, `${f1(foot / A * 100)}% ≦ ${inp.bcr}%`); add('容積率', gfa <= A * S.far / 100 + E3, `${f1(gfa / A * 100)}% ≦ ${f1(S.far)}%`);
   if (inp.abs > 0) add('絶対高さ', top <= inp.abs + E3, `${f1(top)}m ≦ ${inp.abs}m`);
   // 北側：角から真北へ少しずつ進んで境界までの距離を測る

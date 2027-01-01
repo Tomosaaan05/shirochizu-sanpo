@@ -116,8 +116,9 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
   </div></section>
   <section><h2>建て方</h2><div class="f">
     <label class="wide">形の操作<select id="op"></select></label><p class="note wide" id="opN"></p>
-    <label id="opPw" hidden>低層の階数<select id="opP"><option value="0">自動</option><option value="1">1階</option><option value="2">2階</option><option value="3">3階</option><option value="4">4階</option><option value="5">5階</option></select></label>
-    <label id="opJw" hidden>出入りの限度 m<input type="number" id="opJ" min="0.5" max="6" step="0.5"></label>
+    <label id="opPw" hidden><span id="opPt">低層の階数</span><select id="opP"><option value="0">自動</option><option value="1">1階</option><option value="2">2階</option><option value="3">3階</option><option value="4">4階</option><option value="5">5階</option></select></label>
+    <label id="opLw" hidden>層の数<select id="opL"><option value="0">自動</option><option value="2">2層</option><option value="3">3層</option><option value="4">4層</option></select></label>
+    <label id="opJw" hidden><span id="opJt">出入りの限度 m</span><input type="number" id="opJ" min="0.5" max="6" step="0.5"></label>
     <p class="wide lab" style="margin:0" id="shapeO"></p><div class="wide seg" id="shapeW" role="group" aria-label="延床が同じくらいのとき選ぶ形"><button id="sLow">低く広く</button><button id="sTall">高く細く</button></div>
     <label>道路側の後退 m<input type="number" id="sbRoad" min="0" max="20" step="0.5"></label>
     <label>隣地側の後退 m<input type="number" id="sbSide" min="0" max="20" step="0.5"></label>
@@ -144,7 +145,9 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     <li>天空率は道路斜線と隣地斜線を置き換えます。道路の反対側（幅員の半分以内の間隔）と、隣地の外16m・12.4mで、適合建築物より0.04%以上大きいことを確かめます。角地では、狭い道路を実際の幅員のまま比べるため厳しめに出ます。北側斜線の天空率は使いません。</li>
     <li>天空率は道路側と隣地側で別々に使えるので、片方だけ斜線制限のまま残す案も比べます。へこみのある敷地では、自分の敷地に入ってしまう測定点は除き、測れる点がなくなった辺は斜線制限のまま守ります。入隅の測り方は特定行政庁で取扱いが分かれるため、確認が必要です。</li>
     <li>用途地域・指定容積率・建蔽率は、国土交通省の3D都市モデル Project PLATEAU（全国272都市）から読みます。敷地の場所はその配信元に地図タイルの番号としてだけ伝わります。整備後の都市計画変更は反映されていません。</li>
-    <li>形の操作は、平面を長方形の組に絞って探します。上の階が下の階より外へ出る張り出し、足元を抜くピロティ、階ごとに平面をずらす形はまだ扱えません。</li>
+    <li>形の操作は、平面を長方形の組に絞って探します。「足元を抜く」は平面の約4分の1をコアとして残し、柱は描いていません。</li>
+    <li>天空率では、ピロティや張り出しの下から見える空も空として数えます。取り扱いは特定行政庁や審査機関に確かめてください。日影は、安全側になるよう足元も詰まっているとみなしています。</li>
+    <li>抜けた足元は床面積に数えていません。駐車場や駐輪場など屋内的に使うと、床面積に入ることがあります。</li>
     <li>標高は国土地理院の標高タイル（T.P.）から読んだ目安です。道路と敷地の高低差による緩和や不利は計算に入れていません。</li>
     <li>日影は冬至の8時から16時（真太陽時）を10分刻みで、5mと10mのラインで確かめます。道路の緩和は含み、北海道の時間帯と、隣の区域へ落ちる影の規制は含みません。</li>
     <li>敷地境界は地図から読んだ目安です。地理院地図の建物や道路縁には誤差があり、筆界は載っていません。確定測量図などの寸法で直してください。</li>
