@@ -47,26 +47,31 @@ function createViews(A) {
     prep() {
       const o = A.out(), st = A.st(), S = this.S = setupNow(), base = (o.sky || {}).sky || [], r = this.r = o[st.mode], H = r ? r.H : [], gr = V.skyGroups(S);
       if (this.key !== o || this.mode !== st.mode) { const fresh = this.key !== o; this.key = o; this.mode = st.mode; this.all = base.map(p => { const g = gr.find(g => g.e.i === p.edge), a = V.skyAt(S, g, p.x, p.y, H, st.fh, 400); return {...p, g, conf: a.conf, plan: a.plan, back: a.back, take: a.take, m: a.conf - a.plan}; }); if (fresh || this.pt >= this.all.length) this.pt = this.worst(); this.k = 0; }
-      const R = $('eye'); R.max = Math.max(0, this.all.length - 1); R.value = this.pt; this.layout(); this.look();
+      const R = $('eye'); R.max = Math.max(0, this.all.length - 1); R.value = this.pt; this.look();
     },
     worst() { let b = 0; this.all.forEach((p, i) => { if (p.m < this.all[b].m) b = i; }); return b; },
     layout() {
-      const b = h - barH(), top = small ? 160 : w > 1250 ? 200 : 180; this.wide = !small && w > 1250; this.one = small;
+      const b = h - barH(), hd = document.querySelector('.head'), hb = hd.offsetTop + hd.offsetHeight + 12, top = small ? innerWidth < 820 ? 160 : hb : Math.max(hb, w > 1250 ? 200 : 180); this.wide = !small && w > 1250; this.one = small;
       if (this.one) { // スマホ：円の横か下、円が大きく取れる方に配置図を置く
         const H = b - top, sh = h < 600 ? 40 : 50, R1 = Math.min((w - 40 - 134) / 2, (H - sh - 34) / 2), ph = 122, R2 = Math.min(w / 2 - 22, (H - ph - 26) / 2);
         if (R2 > R1) { this.Rr = R2; this.C = [[w / 2, top + R2]]; this.plan = [16, b - ph - 6, 150, ph]; this.strip = [180, b - ph + 24, w - 198, ph - 36]; }
         else { this.Rr = R1; this.C = [[18 + R1, top + R1]]; const x = 30 + R1 * 2; this.plan = [x, top + 4, w - x - 14, Math.min(R1 * 2 - 4, 190)]; this.strip = [20, b - sh - 8, w - 40, sh]; } }
       else if (this.wide) { this.Rr = Math.min((w - 470) / 4 - 14, (b - top - 56) / 2); const cy = top + this.Rr; this.C = [[56 + this.Rr, cy], [84 + this.Rr * 3, cy]]; const x = 124 + this.Rr * 4; this.plan = [x, top, w - x - 30, (b - top) * .56]; this.strip = [x, top + (b - top) * .56 + 40, w - x - 30, (b - top) * .44 - 62]; }
-      else { this.Rr = Math.min((w - 84) / 4, (b - top - 186) / 2); const cy = top + this.Rr, x = w - this.Rr * 4 - 48; this.C = [[x + this.Rr, cy], [x + 28 + this.Rr * 3, cy]]; const y = top + this.Rr * 2 + 54; this.plan = [28, y, 190, b - y - 8]; this.strip = [240, y + 14, w - 270, b - y - 34]; }
+      else { this.Rr = Math.min((w - 84) / 4, (b - top - 186) / 2); const cy = top + this.Rr, x = w - this.Rr * 4 - 48; this.C = [[x + this.Rr, cy], [x + 28 + this.Rr * 3, cy]]; const y = top + this.Rr * 2 + 54; this.plan = [28, y, 190, b - y - 8]; this.strip = [240, y + 14, w - 270, b - y - 34];
+        // 窓が低いと円が潰れる。見出しの右に円、見出しの下に配置図と余裕を置く方が大きければ、そちらにする
+        const say = $('say'), t2 = Math.max(70, say.offsetTop + say.offsetHeight + 14), R2 = Math.min((w - 440 - 24 - 24) / 4, (b - t2 - 44) / 2), y2 = hb;
+        if (R2 > this.Rr) { this.Rr = R2; const c2 = t2 + R2, x2 = w - 24 - R2 * 4 - 24; this.C = [[x2 + R2, c2], [x2 + 24 + R2 * 3, c2]]; this.plan = [20, y2, 160, clamp(b - y2 - 8, 60, 300)]; this.strip = [200, y2 + 26, Math.min(230, x2 - 216), clamp(b - y2 - 40, 30, 268)]; } }
       this.g = Math.max(small ? 3 : 3.1, this.Rr / 105);
     },
     // 円の中の点ごとに、空・適合だけ・計画だけ・両方 を決める
     look() {
-      const p = this.all[this.pt]; if (!p) return; const n = 1440, a = V.skyAt(this.S, p.g, p.x, p.y, this.r ? this.r.H : [], A.st().fh, n), R = this.Rr, g = this.g, o = [], fh = A.st().fh;
+      const p = this.all[this.pt]; if (!p) return; const n = 1440, a = V.skyAt(this.S, p.g, p.x, p.y, this.r ? this.r.H : [], A.st().fh, n);
+      // 文字を入れると操作列の段数が変わることがあるので、書いてから配置を決める
+      this.now = {...p, conf: a.conf, plan: a.plan, back: a.back, take: a.take, m: a.conf - a.plan, a0: a.a0, aw: a.aw}; this.say(); this.layout(); const R = this.Rr, g = this.g, o = [], fh = A.st().fh;
       for (let j = -Math.ceil(R / g); j <= R / g; j++) for (let i = -Math.ceil(R / g) - 1; i <= R / g; i++) { const x = (i + (j & 1) * .5) * g, y = j * g, q = Math.hypot(x, y) / R; if (q > 1) continue; const t = Math.sqrt(1 - q * q) / Math.max(q, 1e-3); let az = (Math.atan2(-y, x) - a.a0) % TAU; if (az < 0) az += TAU; let ch = 0, ph = 0, s = 0;
         if (az < a.aw) { const r = Math.min(n - 1, Math.floor(az / a.aw * n)); ch = a.cm[r] > t ? 1 : 0; const l = a.hit[r]; if (l) for (let k = 0; k < l.length; k += 3) if (l[k + 1] > t && l[k + 2] <= t) { const f = t * l[k] / fh; ph = 1; s = (f - Math.floor(f) < .2 ? .5 : 1) * (1 - clamp((l[k] - l[0]) / 26) * .3); break; } }
         o.push([x, y, ch, ph, s]); }
-      const old = this.dots; this.old = old && old.length === o.length ? old : null; this.dots = o; this.k = calm.matches || !this.old ? 1 : 0; this.now = {...p, conf: a.conf, plan: a.plan, back: a.back, take: a.take, m: a.conf - a.plan, a0: a.a0, aw: a.aw}; this.say();
+      const old = this.dots; this.old = old && old.length === o.length ? old : null; this.dots = o; this.k = calm.matches || !this.old ? 1 : 0;
     },
     say() {
       const q = this.now, ok = q.m >= 0, st = A.st(), pc = v => (v * 100).toFixed(2);
@@ -83,7 +88,7 @@ function createViews(A) {
       for (const n in lay) { c.fillStyle = col[n]; const l = lay[n]; for (let i = 0; i < l.length; i += 3) c.fillRect(l[i] - l[i + 2] / 2, l[i + 1] - l[i + 2] / 2, l[i + 2], l[i + 2]); }
       c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 1; for (const e of [0, 30, 60]) { c.beginPath(); c.arc(cx, cy, this.Rr * Math.cos(e * Math.PI / 180) + (e ? 0 : 3), 0, TAU); c.setLineDash(e ? [3, 5] : []); c.stroke(); } c.setLineDash([]);
       const N = this.S.N, R = this.Rr + 3; c.fillStyle = '#fff'; c.beginPath(); c.arc(cx + N[0] * R, cy - N[1] * R, 10, 0, TAU); c.fill(); text('北', cx + N[0] * R, cy - N[1] * R + 4.5, 13, '#0b7fd0', 'center', 900);
-      const q = this.now, lab = side ? `計画（${A.st().mode === 'sky' ? '天空率' : '斜線制限'}）　${this.r ? this.r.floors : 0}階` : '適合建築物（斜線いっぱい）'; if (!this.one) { text(lab, cx, cy + this.Rr + 30, 17, '#fff', 'center'); }
+      const q = this.now, lab = side ? `計画（${A.st().mode === 'sky' ? '天空率' : '斜線制限'}）　${this.r ? this.r.floors : 0}階` : '適合建築物（斜線いっぱい）'; if (!this.one) { c.font = `700 17px ${FONT}`; const fit = c.measureText(lab).width <= this.Rr * 2 + 20; text(fit ? lab : side ? `計画　${this.r ? this.r.floors : 0}階` : '適合建築物', cx, cy + this.Rr + 30, fit ? 17 : 15, '#fff', 'center'); }
     },
     draw(d) {
       if (!this.all || !this.all.length || !this.now) { head('–', '', '天空率で比べる測定点がありません', ''); return false; }
@@ -96,7 +101,7 @@ function createViews(A) {
       if (this.plan) this.f = keyplan(c, this.plan, {bg: '#052a52', cap: '● 見上げる位置', pts: this.all, at: this.pt, fan: p, ray: this.ray && [[p.x, p.y], [p.x + Math.cos(this.ray[0]) * this.ray[1], p.y + Math.sin(this.ray[0]) * this.ray[1]]]}).f;
       const [sx, sy, sw_, sh] = this.strip, n = this.all.length, bw = sw_ / n, mx = Math.max(.002, ...this.all.map(q => Math.abs(q.m))), neg = this.all.some(q => q.m < 0), y1 = sy + (neg ? sh * .55 : sh), sc = (neg ? sh * .5 : sh - 18) / mx; let was = -1;
       this.all.forEach((q, i) => { const x = sx + i * bw + (q.edge !== was && i ? 4 : 0), v = Math.max(3, Math.abs(q.m) * sc); c.fillStyle = i === this.pt ? '#ffd400' : q.m < 0 ? '#ffb3a8' : 'rgba(255,255,255,.88)'; if (q.m >= 0) c.fillRect(x, y1 - v, Math.max(2, bw - 5), v); else c.fillRect(x, y1, Math.max(2, bw - 5), v); was = q.edge; });
-      c.fillStyle = '#fff'; c.fillRect(sx, y1, sw_, 1); if (!small) text('測定点ごとの余裕（選ぶと、そこから見上げます）', sx, sy - 10, 14);
+      c.fillStyle = '#fff'; c.fillRect(sx, y1, sw_, 1); if (!small) text(sw_ < 350 ? '測定点ごとの余裕' : '測定点ごとの余裕（選ぶと、そこから見上げます）', sx, sy - 10, 14);
       return this.k < 1;
     },
     tap() { const [x, y, W, H] = this.strip; if (mouse[1] > y - 8 && mouse[1] < y + H + 8 && mouse[0] >= x && mouse[0] <= x + W) return this.sel(Math.floor((mouse[0] - x) / W * this.all.length)); if (inBox(mouse, this.plan)) { let b = 40, k = -1; this.all.forEach((q, i) => { const z = this.f([q.x, q.y]), d = Math.hypot(z[0] - mouse[0], z[1] - mouse[1]); if (d < b) { b = d; k = i; } }); if (k >= 0) this.sel(k); } }
